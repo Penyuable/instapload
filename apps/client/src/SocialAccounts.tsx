@@ -20,6 +20,7 @@ export function SocialAccounts({wide, integrations, online, refresh, notify, onS
     catch(e){notify(e instanceof Error?e.message:'Gagal memutus koneksi.');}
     finally{setBusy(null);}
   }
+  
   return <View style={{gap:20}}>
     <Card style={{backgroundColor:'#eeebfa',borderColor:'#e3dcf7'}}><View style={[s.row,{gap:13}]}><Icon name="shield" size={24} color={colors.purple}/><View style={{flex:1}}><Txt style={{fontWeight:'700',fontSize:16}}>Hubungkan akunmu melalui login resmi.</Txt><Txt style={{color:'#8b819f',fontSize:12,lineHeight:21,marginTop:6}}>Token hanya disimpan terenkripsi di backend. Data analytics diambil dari akun yang kamu izinkan; tidak ada data contoh atau koneksi simulasi.</Txt></View></View></Card>
     <View style={{flexDirection:wide?'row':'column',gap:18}}>{(['instagram','tiktok'] as Platform[]).map(provider=>{

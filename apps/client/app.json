@@ -27,11 +27,15 @@
     "plugins": [
       "expo-router",
       "expo-font",
-      ["expo-image-picker", {
-        "photosPermission": "Instapload memerlukan akses media untuk memilih foto dan video konten Anda.",
-        "cameraPermission": false,
-        "microphonePermission": false
-      }]
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Instapload memerlukan akses media untuk memilih foto dan video konten Anda.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      "expo-video"
     ]
   }
 }

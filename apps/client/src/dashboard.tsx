@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Pressable, useWindowDimensions } from "react-native";
+import { PlatformDonut } from "./PlatformDonut";
+import { View, Pressable, Image, useWindowDimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, {
   Path,
@@ -32,6 +33,7 @@ import {
   Page,
   Platform,
   summarize,
+  interactions,
 } from "./model";
 
 export function Thumbnail({
@@ -163,24 +165,24 @@ export function StatCards({ records }: { records: Metric[] }) {
   }[] = [
     {
       label: "Total tayangan",
-      value: compact(d.views),
-      note: "Views seluruh konten contoh",
+      value: compact(d.viewsKnown ? d.views : null),
+      note: "Views yang disediakan platform",
       icon: "eye",
       color: "#8470d5",
       bg: "#f1edfc",
     },
     {
       label: "Total interaksi",
-      value: compact(d.engagement),
-      note: "Like, komentar, share & simpan",
+      value: compact(d.engagementKnown ? d.engagement : null),
+      note: "Like, komentar & share tersedia",
       icon: "heart",
       color: "#d9839a",
       bg: "#fceef3",
     },
     {
       label: "Engagement rate",
-      value: `${d.rate.toFixed(2)}%`,
-      note: "Interaksi dibagi total views",
+      value: d.rate === null ? "—" : `${d.rate.toFixed(2)}%`,
+      note: "Like + komentar + share / views",
       icon: "activity",
       color: "#4ca58e",
       bg: "#eaf7f1",
@@ -188,7 +190,7 @@ export function StatCards({ records }: { records: Metric[] }) {
     {
       label: "Konten dianalisis",
       value: String(d.count),
-      note: "Sampel pada periode terpilih",
+      note: "Konten asli pada tanggal unggah",
       icon: "layers",
       color: "#d3a353",
       bg: "#fdf5e7",
@@ -245,41 +247,19 @@ export function PerformanceChart({
   records: Metric[];
   days: number;
 }) {
-  const count = days === 7 ? 7 : 15;
-  const dates = Array.from({ length: count }, (_, i) => {
-    const date = new Date();
-    date.setDate(date.getDate() - (count - 1 - i) * (days === 7 ? 1 : 2));
-    return date;
-  });
-  const buckets = dates.map((d, i) => {
-    const key = (v: Date) =>
-      `${v.getFullYear()}-${v.getMonth()}-${v.getDate()}`;
-    const next = dates[i + 1];
-    return records.filter((r) => {
-      const day = new Date(r.date);
-      day.setHours(0, 0, 0, 0);
-      const start = new Date(d);
-      start.setHours(0, 0, 0, 0);
-      return days === 7
-        ? key(day) === key(start)
-        : day >= start &&
-            (!next || day < new Date(new Date(next).setHours(0, 0, 0, 0)));
-    });
-  });
-  const values = (platform: Platform) =>
-    buckets.map((b) =>
-      b.filter((r) => r.platform === platform).reduce((v, r) => v + r.views, 0),
-    );
-  const ig = values("instagram"),
-    tt = values("tiktok");
-  const max = Math.max(...ig, ...tt, 100);
-  const x = (i: number) => 47 + (i * 572) / (count - 1),
-    y = (v: number) => 180 - (v / max) * 140;
-  const path = (a: number[]) =>
-    a.map((v, i) => `${i === 0 ? "M" : "L"}${x(i)} ${y(v)}`).join(" ");
+  const count = days;
+  const dateKey=(date:Date)=>[date.getFullYear(),date.getMonth(),date.getDate()].join('-');
+  const dates=Array.from({length:count},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(count-1-i));return d;});
+  const buckets=dates.map(d=>records.filter(r=>dateKey(new Date(r.date))===dateKey(d)));
+  const values=(platform:Platform)=>buckets.map(bucket=>{const own=bucket.filter(r=>r.platform===platform);const known=own.filter(r=>r.views!==null);return own.length&&!known.length?null:known.reduce((sum,r)=>sum+(r.views ?? 0),0);});
+  const ig=values('instagram'),tt=values('tiktok');
+  const max=Math.max(...ig.filter((v):v is number=>v!==null),...tt.filter((v):v is number=>v!==null),1);
+  const x=(i:number)=>47+i*572/(count-1),y=(value:number)=>180-value/max*140;
+  const path=(values:(number|null)[])=>{let pen=false;return values.map((value,i)=>{if(value===null){pen=false;return '';}const command=pen?'L':'M';pen=true;return command+x(i)+' '+y(value);}).join(' ');};
+  if (!records.some(m=>m.views !== null)) return <Empty title="Belum ada tayangan" text="Hubungkan akun lalu sinkronkan analytics untuk melihat performa sebenarnya." />;
   return (
     <View
-      accessibilityLabel="Grafik tayangan Instagram dan TikTok; data contoh"
+      accessibilityLabel="Grafik akumulasi tayangan per tanggal unggah"
       style={{ width: "100%" }}
     >
       <Svg width="100%" height={220} viewBox="0 0 650 220">
@@ -310,7 +290,6 @@ export function PerformanceChart({
             </SvgText>
           </React.Fragment>
         ))}
-        <Path d={`${path(tt)} L619 180 L47 180 Z`} fill="url(#chartfill)" />
         <Path
           d={path(tt)}
           stroke="#8a73dd"
@@ -327,7 +306,7 @@ export function PerformanceChart({
         />
         {dates.map(
           (d, i) =>
-            (i % (days === 7 ? 1 : 2) === 0 || i === count - 1) && (
+            (i % (days === 7 ? 1 : 5) === 0 || i === count - 1) && (
               <SvgText
                 key={i}
                 x={x(i)}
@@ -348,60 +327,21 @@ export function PerformanceChart({
   );
 }
 export function PlatformCard({ records }: { records: Metric[] }) {
-  const total = summarize(records).views;
+  const stats = summarize(records);
+  const total = stats.views;
   return (
     <Card style={{ flex: 1, minWidth: 240 }}>
       <SectionHead
         title="Performa platform"
-        subtitle="Distribusi tayangan konten contoh"
+        subtitle="Distribusi views yang tersedia"
       />
       <View style={{ alignItems: "center", marginTop: 1, marginBottom: 19 }}>
-        <Svg width={145} height={145} viewBox="0 0 145 145">
-          <Circle
-            cx="72.5"
-            cy="72.5"
-            r="54"
-            stroke="#efecf7"
-            strokeWidth="16"
-            fill="none"
-          />
-          <Circle
-            cx="72.5"
-            cy="72.5"
-            r="54"
-            stroke="#9981df"
-            strokeWidth="16"
-            fill="none"
-            strokeDasharray={`${total ? (records.filter((r) => r.platform === "tiktok").reduce((s, r) => s + r.views, 0) / total) * 339.3 : 0} 339.3`}
-            rotation="-90"
-            origin="72.5,72.5"
-            strokeLinecap="round"
-          />
-          <SvgText
-            x="72.5"
-            y="73"
-            textAnchor="middle"
-            fill={colors.ink}
-            fontSize="23"
-            fontWeight="700"
-          >
-            {compact(total)}
-          </SvgText>
-          <SvgText
-            x="72.5"
-            y="93"
-            textAnchor="middle"
-            fill={colors.muted}
-            fontSize="10"
-          >
-            total tayangan
-          </SvgText>
-        </Svg>
+        <PlatformDonut total={stats.viewsKnown ? total : null} share={total ? records.filter(r=>r.platform==='tiktok').reduce((v,r)=>v+(r.views ?? 0),0)/total : 0} />
       </View>
       {(["instagram", "tiktok"] as Platform[]).map((p) => {
         const views = records
           .filter((r) => r.platform === p)
-          .reduce((s, r) => s + r.views, 0);
+          .reduce((s, r) => s + (r.views ?? 0), 0);
         return (
           <View
             key={p}
@@ -456,7 +396,7 @@ export function TopContent({
             <Txt style={{ color: colors.muted, width: 14, fontSize: 11 }}>
               0{i + 1}
             </Txt>
-            <Thumbnail index={i} />
+            {m.thumbnail_url ? <Image source={{uri:m.thumbnail_url}} style={{width:44,height:44,borderRadius:8}} accessibilityLabel="Thumbnail konten akun" /> : <View style={{width:44,height:44,borderRadius:8,backgroundColor:colors.bg,alignItems:'center',justifyContent:'center'}}><Icon name="file" /></View>}
             <View style={{ flex: 1, gap: 5 }}>
               <Txt style={{ fontWeight: "600", fontSize: 12 }} lines={1}>
                 {m.title}
@@ -485,11 +425,7 @@ export function TopContent({
                     fontWeight: "600",
                   }}
                 >
-                  {(
-                    ((m.likes + m.comments + m.shares + m.saves) / m.views) *
-                    100
-                  ).toFixed(1)}
-                  %
+                  {interactions(m) !== null && m.views > 0 ? `${((interactions(m)! / m.views)*100).toFixed(1)}%` : "—"}
                 </Txt>
                 <Txt
                   style={{ color: colors.muted, fontSize: 10, marginTop: 4 }}
@@ -503,7 +439,7 @@ export function TopContent({
       ) : (
         <Empty
           title="Belum ada data"
-          text="Coba pilih platform atau periode lainnya."
+          text="Hubungkan akun dan sinkronkan konten. Views yang belum tersedia tidak masuk ranking."
         />
       )}
     </View>
@@ -637,7 +573,7 @@ export function Dashboard({
             Konten terbaikmu bisa jadi{wide ? "\n" : " "}awal cerita berikutnya.
           </Txt>
           <Txt style={{ color: "#8b819f", fontSize: 11, lineHeight: 18 }}>
-            Temukan saran berdasarkan pola performa data contoh, lengkap dengan
+            Temukan saran berdasarkan pola performa data akun, lengkap dengan
             alasannya.
           </Txt>
           <Pressable
@@ -659,7 +595,7 @@ export function Dashboard({
         <Card style={{ flex: 2.05, minWidth: 0 }}>
           <SectionHead
             title="Perjalanan kontenmu"
-            subtitle="Tayangan harian · data demo"
+            subtitle="Tayangan harian · data akun"
             action={
               <View style={[s.row, { gap: 12 }]}>
                 {[
@@ -711,7 +647,7 @@ export function Dashboard({
           />
           {idea && (
             <>
-              <Pill>REKOMENDASI DEMO</Pill>
+              <Pill>REKOMENDASI AKUN</Pill>
               <Txt
                 style={{
                   fontSize: 17,

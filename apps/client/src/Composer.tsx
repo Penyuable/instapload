@@ -466,8 +466,7 @@ export function Composer({
                     color: "#a18a5f",
                   }}
                 >
-                  Publishing sosial dan login OAuth belum aktif pada MVP. Media
-                  dan draft disimpan di backend development.
+                  Simpan draft terlebih dahulu. Untuk mengirim ke akun asli, pilih Publikasikan di pustaka konten dan konfirmasi akun serta pengaturannya.
                 </Txt>
               </View>
             </View>

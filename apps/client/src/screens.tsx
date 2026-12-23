@@ -45,6 +45,7 @@ export function ContentScreen({
   create,
   remove,
   online,
+  publish,
 }: {
   posts: ContentPost[];
   search: string;
@@ -53,6 +54,7 @@ export function ContentScreen({
   create: () => void;
   remove: (post: ContentPost) => void;
   online: boolean;
+  publish: (post:ContentPost)=>void;
 }) {
   const [status, setStatus] = useState("all");
   const [platform, setPlatform] = useState("all");
@@ -254,6 +256,7 @@ export function ContentScreen({
                   variant="ghost"
                   onPress={() => remove(p)}
                 />
+                <Button small label="Publikasikan" icon="send" disabled={!online||!p.media_id} onPress={()=>publish(p)}/>
               </View>
             </Card>
           ))}
@@ -516,22 +519,22 @@ export function AnalyticsScreen({
         ]),
       ]
         .map((row) =>
-          row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","),
+          row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","),
         )
         .join("\r\n");
     try {
       if (OS.OS === "web") {
         const el = document.createElement("a");
         el.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
-        el.download = "instapload-analytics-demo.csv";
+        el.download = "instapload-analytics.csv";
         el.click();
       } else {
         await Share.share({
-          title: "Analytics Instapload — demo",
+          title: "Analytics Instapload",
           message: csv,
         });
       }
-      notify("Laporan data demo siap diekspor.");
+      notify("Laporan data akun siap diekspor.");
     } catch {
       notify("Ekspor belum berhasil. Coba kembali.");
     }
@@ -542,8 +545,8 @@ export function AnalyticsScreen({
       <View style={{ flexDirection: wide ? "row" : "column", gap: 18 }}>
         <Card style={{ flex: 2 }}>
           <SectionHead
-            title="Tren tayangan"
-            subtitle="Instagram hijau · TikTok ungu · data contoh"
+            title="Tayangan per tanggal unggah"
+            subtitle="Akumulasi views per tanggal unggah; bukan tren views harian"
             action={
               <Button
                 small
@@ -570,7 +573,7 @@ export function AnalyticsScreen({
                 <Txt style={{ fontSize: 12 }}>
                   {g.format}{" "}
                   <Txt style={{ fontSize: 10, color: colors.muted }}>
-                    · {g.count} sampel
+                    · {g.count} konten
                   </Txt>
                 </Txt>
                 <Txt style={{ fontSize: 12, fontWeight: "600" }}>
@@ -586,7 +589,7 @@ export function AnalyticsScreen({
               >
                 <View
                   style={{
-                    width: `${(g.average / stats.groups[0].average) * 100}%`,
+                    width: `${((stats.groups[0].average ? g.average / stats.groups[0].average : 0)) * 100}%`,
                     height: 7,
                     borderRadius: 8,
                     backgroundColor: [
@@ -604,7 +607,7 @@ export function AnalyticsScreen({
         <Card style={{ flex: 1 }}>
           <SectionHead
             title="Jam unggah untuk diuji"
-            subtitle="Jam pada dataset contoh; belum mewakili audiens akun Anda"
+            subtitle="Korelasi jam unggah dan akumulasi views; bukan data aktivitas audiens"
           />
           {stats.hours.slice(0, 4).map((h, i) => (
             <View
@@ -635,7 +638,7 @@ export function AnalyticsScreen({
                 <Txt
                   style={{ fontSize: 10, color: colors.muted, marginTop: 4 }}
                 >
-                  {h.count} sampel
+                  {h.count} konten
                 </Txt>
               </View>
               <Txt style={{ fontSize: 12 }}>
@@ -648,7 +651,7 @@ export function AnalyticsScreen({
       <Card>
         <SectionHead
           title="Ranking performa konten"
-          subtitle="Tayangan tertinggi pada filter terpilih · data demo"
+          subtitle="Tayangan yang tersedia pada filter terpilih"
         />
         <TopContent records={records} limit={10} />
       </Card>
@@ -681,12 +684,13 @@ export function IdeasScreen({
             Inspirasi dengan alasan, bukan tebakan.
           </Txt>
           <Txt style={{ color: "#8b819f", lineHeight: 21, fontSize: 12 }}>
-            Rekomendasi berikut dihitung dari data demo pada filter terpilih.
+            Rekomendasi berikut dihitung dari data akun pada filter terpilih.
             Gunakan sebagai ide eksperimen; hasil konten berikutnya tidak
             dijamin.
           </Txt>
         </View>
       </View>
+      {!ideas.length && <Card><Empty title="Belum cukup data untuk rekomendasi" text="Hubungkan akun, sinkronkan konten, lalu pilih periode yang memiliki views. Saran hanya dibuat dari performa akun sebenarnya." /></Card>}
       {ideas.map((idea, i) => (
         <Card key={idea.title}>
           <View style={[s.row, { gap: 14, alignItems: "flex-start" }]}>
@@ -750,131 +754,4 @@ export function IdeasScreen({
   );
 }
 
-export function AccountsScreen({ wide }: { wide: boolean }) {
-  const [expanded, setExpanded] = useState<string | null>(null);
-  return (
-    <View style={{ gap: 20 }}>
-      <Card style={{ backgroundColor: "#eeebfa", borderColor: "#e3dcf7" }}>
-        <View style={[s.row, { gap: 13 }]}>
-          <Icon name="shield" size={24} color={colors.purple} />
-          <View style={{ flex: 1 }}>
-            <Txt style={{ fontWeight: "700", fontSize: 16 }}>
-              Akunmu, kendalimu.
-            </Txt>
-            <Txt
-              style={{
-                color: "#8b819f",
-                fontSize: 12,
-                lineHeight: 21,
-                marginTop: 6,
-              }}
-            >
-              Koneksi akun akan menggunakan OAuth resmi. Username saja tidak
-              memberi akses upload atau analytics. Jangan berikan password
-              sosial media ke aplikasi ini.
-            </Txt>
-          </View>
-        </View>
-      </Card>
-      <View style={{ flexDirection: wide ? "row" : "column", gap: 18 }}>
-        {(["instagram", "tiktok"] as Platform[]).map((p) => (
-          <Card key={p} style={{ flex: 1, gap: 19 }}>
-            <View style={[s.row, { justifyContent: "space-between" }]}>
-              <PlatformBadge platform={p} />
-              <Pill color={colors.muted} bg={colors.bg}>
-                Belum terhubung
-              </Pill>
-            </View>
-            <Txt style={{ fontWeight: "700", fontSize: 20 }}>
-              {p === "instagram"
-                ? "Cerita visualmu, lebih terencana."
-                : "Ide singkat, kemungkinan besar."}
-            </Txt>
-            <Txt style={{ color: colors.muted, lineHeight: 21, fontSize: 12 }}>
-              {p === "instagram"
-                ? "Publishing dan insights memerlukan akun Instagram profesional serta izin dari Meta."
-                : "Publishing memerlukan persetujuan TikTok, izin akun, dan pilihan privasi sebelum mengirim konten."}
-            </Txt>
-            <Button
-              label={
-                expanded === p
-                  ? "Tutup persyaratan"
-                  : "Lihat persyaratan koneksi"
-              }
-              icon="link"
-              variant="secondary"
-              onPress={() => setExpanded(expanded === p ? null : p)}
-            />
-            {expanded === p && (
-              <View
-                style={{
-                  padding: 16,
-                  backgroundColor: colors.bg,
-                  borderRadius: 10,
-                  gap: 10,
-                }}
-              >
-                <Txt style={{ fontWeight: "700", fontSize: 12 }}>
-                  Integrasi belum tersedia di MVP
-                </Txt>
-                {(p === "instagram"
-                  ? [
-                      "Daftarkan aplikasi Meta untuk Instagram API.",
-                      "Siapkan akun Business/Creator dan redirect HTTPS.",
-                      "Implementasikan OAuth dan token vault di backend.",
-                      "Ajukan izin publishing/insights dan app review.",
-                    ]
-                  : [
-                      "Daftarkan aplikasi TikTok Developer dan Login Kit.",
-                      "Aktifkan izin Content Posting API yang disetujui.",
-                      "Implementasikan OAuth, creator info, privacy dan consent.",
-                      "Selesaikan audit sebelum publikasi publik.",
-                    ]
-                ).map((text, i) => (
-                  <Txt
-                    key={text}
-                    style={{
-                      fontSize: 11,
-                      color: colors.muted,
-                      lineHeight: 19,
-                    }}
-                  >
-                    {i + 1}. {text}
-                  </Txt>
-                ))}
-                <Txt
-                  style={{ color: colors.purple, fontSize: 11, lineHeight: 19 }}
-                >
-                  Lihat README untuk panduan konfigurasi produksi.
-                </Txt>
-              </View>
-            )}
-          </Card>
-        ))}
-      </View>
-      <Card>
-        <SectionHead title="Status ruang kerja" />
-        <View style={{ gap: 15 }}>
-          {[
-            ["Mode aplikasi", "Development lokal"],
-            ["Sumber analytics", "Data demo (56 sampel)"],
-            ["Backend API", API_URL],
-            ["Publikasi ke sosial media", "Belum tersedia"],
-            ["Penyimpanan draft", "Backend Rust · file persisten lokal"],
-          ].map(([label, value]) => (
-            <View
-              key={label}
-              style={[
-                s.row,
-                { flexWrap: "wrap", justifyContent: "space-between", gap: 10 },
-              ]}
-            >
-              <Txt style={{ fontSize: 12, color: colors.muted }}>{label}</Txt>
-              <Txt style={{ fontSize: 12 }}>{value}</Txt>
-            </View>
-          ))}
-        </View>
-      </Card>
-    </View>
-  );
-}
+export { SocialAccounts as AccountsScreen } from "./SocialAccounts";

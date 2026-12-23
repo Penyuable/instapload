@@ -20,6 +20,9 @@ import { DMSans_700Bold } from "@expo-google-fonts/dm-sans/700Bold";
 import { api } from "./api";
 import { Composer, ComposerSeed } from "./Composer";
 import { Dashboard } from "./dashboard";
+import { PublishDialog } from './PublishDialog';
+import { PublishingHistory } from './PublishingHistory';
+import type { Integrations, PublishJob } from './socialTypes';
 import {
   AccountsScreen,
   AnalyticsScreen,
@@ -29,7 +32,6 @@ import {
 } from "./screens";
 import {
   ContentPost,
-  demoMetrics,
   Idea,
   Metric,
   Page,
@@ -88,14 +90,14 @@ const headings: Record<Page, [string, string]> = {
   ],
 };
 
-const loadWorkspace = () => Promise.allSettled([api.posts(), api.metrics()]);
+const loadWorkspace = () => Promise.allSettled([api.posts(), api.metrics(), api.integrations(), api.jobs()]);
 
 function AppContent() {
   const { width } = useWindowDimensions();
   const desktop = width >= 1050;
   const wide = width >= 860;
   const router = useRouter();
-  const { page: routePage } = useLocalSearchParams<{ page?: string }>();
+  const { page: routePage, oauth } = useLocalSearchParams<{ page?: string; oauth?:string }>();
   const page: Page = navigation.some((n) => n.page === routePage)
     ? (routePage as Page)
     : "dashboard";
@@ -103,7 +105,12 @@ function AppContent() {
     router.navigate({ pathname: "/[page]", params: { page: next } });
   const [platform, setPlatform] = useState<PlatformFilter>("all");
   const [days, setDays] = useState(7);
-  const [records, setRecords] = useState<Metric[]>(demoMetrics);
+  const [records, setRecords] = useState<Metric[]>([]);
+  const [integrations,setIntegrations]=useState<Integrations>({mode:'live',accounts:[],providers:[],syncing:false});
+  const [jobs,setJobs]=useState<PublishJob[]>([]);
+  const [publishPost,setPublishPost]=useState<ContentPost|null>(null);
+  const [dataError,setDataError]=useState('');
+  const [warnings,setWarnings]=useState<string[]>([]);
   const [posts, setPosts] = useState<ContentPost[]>([]);
   const [online, setOnline] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -129,8 +136,11 @@ function AppContent() {
         setPosts(postResult.value);
         setOnline(true);
       } else setOnline(false);
-      if (metricResult.status === "fulfilled")
-        setRecords(metricResult.value.records);
+      if (metricResult.status === "fulfilled") {
+        setRecords(metricResult.value.records); setWarnings(metricResult.value.warnings.map(w=>w.error));setDataError('');
+      } else setDataError(metricResult.reason instanceof Error ? metricResult.reason.message : 'Analytics gagal dimuat.');
+      if (results[2].status==='fulfilled') setIntegrations(results[2].value);
+      if (results[3].status==='fulfilled') setJobs(results[3].value);
       setLoading(false);
     },
     [],
@@ -149,6 +159,10 @@ function AppContent() {
       if (toastTimer.current) clearTimeout(toastTimer.current);
     };
   }, [applyResults]);
+  const pollEnabled=integrations.syncing||jobs.some(j=>!['published','failed','needs_review'].includes(j.status));
+  useEffect(()=>{if(!pollEnabled)return;let active=true;const timer=setInterval(()=>{loadWorkspace().then(results=>{if(active)applyResults(results);});},5000);return()=>{active=false;clearInterval(timer);};},[pollEnabled,applyResults]);
+  useEffect(()=>{if(oauth!=='connected')return;let active=true;api.sync().then(()=>loadWorkspace()).then(results=>{if(active)applyResults(results);}).catch(e=>{if(active)notify(e instanceof Error?e.message:'Sinkronisasi gagal dimulai.');});return()=>{active=false;};},[oauth,applyResults,notify]);
+  async function syncAccounts(){try{await api.sync();await refresh();notify('Sinkronisasi akun dimulai. Hasil akan diperbarui otomatis.');}catch(e){notify(e instanceof Error?e.message:'Sinkronisasi gagal dimulai.');}}
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [page]);
@@ -216,7 +230,7 @@ function AppContent() {
         )}
         {n.page === "accounts" && (
           <Pill color="#969aaa" bg="#f1f2f7">
-            0
+            {integrations.accounts.length}
           </Pill>
         )}
       </Pressable>
@@ -342,7 +356,7 @@ function AppContent() {
                   Workspace kreator
                 </Txt>
                 <Txt style={{ fontSize: 9, color: colors.muted }}>
-                  Development lokal
+                  Workspace lokal
                 </Txt>
               </View>
             </View>
@@ -423,7 +437,7 @@ function AppContent() {
               </View>
             )}
             <Pill color="#9a8cbb" bg="#f3effa">
-              MODE DEMO
+              {integrations.accounts.length?'LIVE':'0 AKUN'}
             </Pill>
             <Pressable
               accessibilityRole="button"
@@ -554,11 +568,15 @@ function AppContent() {
                     : online
                       ? "API terhubung"
                       : "API offline"}{" "}
-                  · data demo
+                  · data akun
                 </Txt>
                 <Icon name="refresh-cw" size={11} />
               </Pressable>
             </View>
+            {!!dataError&&<Card style={{backgroundColor:'#fff1f2',marginBottom:20,padding:16}}><Txt style={{color:'#b55d6a',fontSize:12,lineHeight:20}}>{dataError} Data yang sudah pernah dimuat tetap merupakan cache akun asli.</Txt></Card>}
+            {warnings.map((message,i)=><Card key={i} style={{backgroundColor:'#fff7e8',marginBottom:15,padding:15}}><Txt style={{fontSize:11,lineHeight:20,color:'#a08045'}}>{message}</Txt></Card>)}
+            {!!oauth&&<Card style={{marginBottom:20,gap:12}}><Txt style={{fontSize:12,lineHeight:21}}>{oauth==='connected'?'Akun berhasil terhubung. Sinkronisasi data akun dimulai.':oauth==='cancelled'?'Login dibatalkan. Belum ada akun baru yang terhubung.':'Login belum berhasil. Periksa client ID/secret, redirect URI, akun tester, dan izin aplikasi di dashboard developer.'}</Txt><Button small label="Tutup pemberitahuan" variant="ghost" onPress={()=>router.setParams({oauth:undefined})}/></Card>}
+            {!integrations.accounts.length&&page!=='accounts'&&!loading&&<Card style={{marginBottom:20,backgroundColor:'#eeebfa',gap:12}}><Txt style={{fontWeight:'700',fontSize:16}}>Mulai dengan menghubungkan akunmu</Txt><Txt style={{fontSize:12,color:colors.muted,lineHeight:21}}>Tidak ada angka contoh. Hubungkan Instagram atau TikTok dan sinkronkan akun untuk melihat performa serta rekomendasi sebenarnya. Draft tetap bisa dibuat.</Txt><Button label="Kelola akun sosial" icon="link" onPress={()=>setPage('accounts')} style={{alignSelf:'flex-start'}}/></Card>}
             {page === "dashboard" && (
               <Dashboard
                 records={metrics}
@@ -579,6 +597,7 @@ function AppContent() {
                 create={() => setSeed({})}
                 remove={setDeleting}
                 online={online}
+                publish={setPublishPost}
               />
             )}
             {page === "calendar" && (
@@ -599,7 +618,8 @@ function AppContent() {
             {page === "ideas" && (
               <IdeasScreen records={metrics} onUseIdea={ideaDraft} />
             )}
-            {page === "accounts" && <AccountsScreen wide={wide} />}
+            {page === "accounts" && <AccountsScreen wide={wide} integrations={integrations} online={online} refresh={refresh} notify={notify} onSync={syncAccounts} />}
+            {page==='content'&&<View style={{marginTop:20}}><PublishingHistory jobs={jobs}/></View>}
             <View
               style={[
                 s.row,
@@ -615,7 +635,7 @@ function AppContent() {
                 Dibuat untuk kreativitas. Digerakkan oleh ide.
               </Txt>
               <Txt style={{ fontSize: 9, color: "#adb1bf" }}>
-                Instapload · MVP 0.1 · Analytics demo
+                Instapload · Data akun terhubung
               </Txt>
             </View>
           </ScrollView>
@@ -686,6 +706,7 @@ function AppContent() {
           </View>
         </Pressable>
       )}
+      {publishPost&&<PublishDialog post={publishPost} integrations={integrations} close={()=>setPublishPost(null)} enqueued={created=>{setJobs(prev=>[...prev,...created]);setPublishPost(null);notify('Publikasi masuk antrean. Pantau konfirmasi provider di riwayat publikasi.');}}/>}
       {seed && (
         <Composer
           seed={seed}
@@ -806,7 +827,7 @@ function AppContent() {
               [
                 "1",
                 "Mulai dari ide",
-                "Jelajahi saran dari data demo atau buat konten dari awal.",
+                "Hubungkan akun untuk mendapatkan saran dari performa asli, atau buat konten dari awal.",
               ],
               [
                 "2",
@@ -821,7 +842,7 @@ function AppContent() {
               [
                 "4",
                 "Siapkan koneksi resmi",
-                "Lihat persyaratan OAuth di menu Akun sosial dan README untuk tahap integrasi.",
+                "Hubungkan Instagram/TikTok lewat menu Akun sosial. Administrator perlu mengisi konfigurasi developer di backend.",
               ],
             ].map(([n, title, text]) => (
               <View key={n} style={{ flexDirection: "row", gap: 13 }}>

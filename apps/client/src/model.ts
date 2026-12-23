@@ -22,11 +22,14 @@ export interface Metric {
   platform: Platform;
   date: string;
   hour: number;
-  views: number;
-  likes: number;
-  comments: number;
-  shares: number;
-  saves: number;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  account_id?: string;
+  thumbnail_url?: string | null;
+  permalink?: string | null;
 }
 export interface Idea {
   title: string;
@@ -43,45 +46,14 @@ export const platforms: Record<
   instagram: { name: "Instagram", color: "#b74b8b", bg: "#fceef5" },
   tiktok: { name: "TikTok", color: "#29304a", bg: "#edf0f5" },
 };
-export const compact = (n: number) =>
+export const compact = (n: number | null) => n === null ? '—' :
   new Intl.NumberFormat("id-ID", {
     notation: "compact",
     maximumFractionDigits: 1,
   }).format(n);
-export const number = (n: number) => new Intl.NumberFormat("id-ID").format(n);
+export const number = (n: number | null) => n === null ? '—' : new Intl.NumberFormat("id-ID").format(n);
 export const interactions = (m: Metric) =>
-  m.likes + m.comments + m.shares + m.saves;
-export function demoMetrics(): Metric[] {
-  const samples: [string, Format, Platform, number][] = [
-    ["Rutinitas pagi yang bikin produktif", "Reels", "instagram", 48200],
-    ["3 tools favorit kreator", "Video", "tiktok", 72100],
-    ["Di balik layar: studio kecilku", "Reels", "instagram", 31500],
-    ["Cara bikin konten dalam 15 menit", "Video", "tiktok", 58900],
-    ["Checklist sebelum posting", "Carousel", "instagram", 22400],
-    ["Satu hari jadi content creator", "Video", "tiktok", 41200],
-    ["5 ide konten saat kehabisan ide", "Carousel", "instagram", 36700],
-    ["Setup meja kerja minimalis", "Foto", "instagram", 18200],
-  ];
-  return Array.from({ length: 56 }, (_, i) => {
-    const [title, format, platform, base] = samples[i % 8];
-    const views = Math.floor((base * (70 + ((i * 17) % 60))) / 100);
-    const date = new Date();
-    date.setDate(date.getDate() - Math.floor(i / 2));
-    return {
-      id: `sample-${i}`,
-      title,
-      format,
-      platform,
-      date: date.toISOString(),
-      hour: [9, 12, 18, 19, 20, 21][i % 6],
-      views,
-      likes: Math.floor(views / 19),
-      comments: Math.floor(views / 260),
-      shares: Math.floor(views / 145),
-      saves: Math.floor(views / 96),
-    };
-  });
-}
+  m.likes === null || m.comments === null || m.shares === null ? null : m.likes + m.comments + m.shares;
 export function selectMetrics(
   records: Metric[],
   platform: PlatformFilter,
@@ -97,10 +69,14 @@ export function selectMetrics(
   );
 }
 export function summarize(records: Metric[]) {
-  const views = records.reduce((s, m) => s + m.views, 0);
-  const engagement = records.reduce((s, m) => s + interactions(m), 0);
+  const known = records.filter((m): m is Metric & {views:number} => m.views !== null);
+  const views = known.reduce((s,m)=>s+m.views,0);
+  const complete = known.filter(m=>interactions(m)!==null);
+  const completeViews = complete.reduce((s,m)=>s+m.views,0);
+  const engagement = records.reduce((s,m)=>s+(interactions(m) ?? 0),0);
+  const engagementKnown = records.filter(m=>interactions(m)!==null).length;
   const groups = Object.entries(
-    records.reduce<Record<string, { count: number; views: number }>>((a, m) => {
+    known.reduce<Record<string, { count: number; views: number }>>((a, m) => {
       const g = a[m.format] ?? { count: 0, views: 0 };
       g.count++;
       g.views += m.views;
@@ -115,7 +91,7 @@ export function summarize(records: Metric[]) {
     }))
     .sort((a, b) => b.average - a.average);
   const hours = Object.entries(
-    records.reduce<Record<string, { count: number; views: number }>>((a, m) => {
+    known.reduce<Record<string, { count: number; views: number }>>((a, m) => {
       const g = a[m.hour] ?? { count: 0, views: 0 };
       g.count++;
       g.views += m.views;
@@ -132,22 +108,23 @@ export function summarize(records: Metric[]) {
   return {
     views,
     engagement,
-    rate: views ? (engagement / views) * 100 : 0,
+    rate: completeViews ? complete.reduce((s,m)=>s+(interactions(m) ?? 0),0) / completeViews * 100 : null,
+    rateKnown: complete.length, viewsKnown: known.length, engagementKnown,
     count: records.length,
     groups,
     hours,
-    top: [...records].sort((a, b) => b.views - a.views),
+    top: [...known].sort((a,b)=>b.views-a.views),
   };
 }
 export function getIdeas(records: Metric[]): Idea[] {
   const stats = summarize(records);
   const top = stats.top[0];
-  if (!top) return [];
+  if (!top || top.views <= 0) return [];
   const format = stats.groups[0].format;
   return [
     {
       title: "Bikin seri lanjutan konten terbaikmu",
-      hook: `Banyak yang tanya soal ${top.title.toLowerCase()}. Ini bagian keduanya!`,
+      hook: `Lanjutan dari ${top.title.toLowerCase()}. Ini bagian keduanya!`,
       reason: `“${top.title}” mendapat ${compact(top.views)} views, tertinggi pada periode ini.`,
       format: top.format,
       platform: top.platform,
@@ -156,7 +133,7 @@ export function getIdeas(records: Metric[]): Idea[] {
     {
       title: "Bagikan 3 tips praktis dalam 30 detik",
       hook: "Kalau baru mulai bikin konten, simpan 3 tips ini dulu.",
-      reason: `${format} punya rata-rata ${compact(stats.groups[0].average)} views dari ${stats.groups[0].count} sampel, paling tinggi di periode ini.`,
+      reason: `${format} punya rata-rata ${compact(stats.groups[0].average)} views dari ${stats.groups[0].count} konten, paling tinggi di periode ini.`,
       format,
       platform: format === "Video" ? "tiktok" : "instagram",
       category: "Format unggulan",
@@ -164,7 +141,7 @@ export function getIdeas(records: Metric[]): Idea[] {
     {
       title: "Ceritakan proses di balik hasilnya",
       hook: "Hasilnya kelihatan mudah. Ini proses yang jarang diperlihatkan.",
-      reason: `Coba rencanakan pukul ${stats.hours[0].hour}.00, jam dengan rata-rata views tertinggi dari ${stats.hours[0].count} sampel. Ini eksperimen, bukan jaminan hasil.`,
+      reason: `Coba rencanakan pukul ${stats.hours[0].hour}.00 pada zona waktu perangkat, jam dengan rata-rata views tertinggi dari ${stats.hours[0].count} konten. Ini korelasi dan ide eksperimen, bukan jaminan hasil.`,
       format: "Reels",
       platform: "instagram",
       category: "Eksperimen berikutnya",

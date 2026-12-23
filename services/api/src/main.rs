@@ -1,3 +1,4 @@
+mod social;
 use axum::{
     Json, Router,
     body::Bytes,
@@ -17,11 +18,18 @@ use uuid::Uuid;
 struct AppState {
     db: Arc<Mutex<Database>>,
     dir: PathBuf,
+    social: Arc<social::Runtime>,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Database {
     posts: Vec<Post>,
     media: Vec<Media>,
+    #[serde(default)]
+    accounts: Vec<social::Account>,
+    #[serde(default)]
+    metrics: Vec<social::Metric>,
+    #[serde(default)]
+    jobs: Vec<social::Job>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Post {
@@ -111,8 +119,11 @@ fn persist(dir: &std::path::Path, db: &Database) -> Result<()> {
     temp.persist(dir.join("database.json")).map_err(internal)?;
     Ok(())
 }
-async fn health() -> Json<serde_json::Value> {
-    Json(serde_json::json!({"status":"ok","mode":"local-development","social_publishing":false}))
+async fn health(State(s): State<AppState>) -> Json<serde_json::Value> {
+    let connected = s.db.lock().await.accounts.len();
+    Json(
+        serde_json::json!({"status":"ok","mode":"live","social_publishing":connected>0,"connected_accounts":connected}),
+    )
 }
 async fn list_posts(State(s): State<AppState>) -> Json<Vec<Post>> {
     Json(s.db.lock().await.posts.clone())
@@ -173,6 +184,14 @@ async fn save(s: AppState, id: Option<String>, input: PostInput) -> Result<Post>
 }
 async fn delete_post(State(s): State<AppState>, Path(id): Path<String>) -> Result<StatusCode> {
     let mut db = s.db.lock().await;
+    if db.jobs.iter().any(|j| {
+        j.post_id == id && !["published", "failed", "needs_review"].contains(&j.status.as_str())
+    }) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Tunggu publikasi selesai sebelum menghapus draft ini.".into(),
+        ));
+    }
     let mut next = db.clone();
     next.posts.retain(|p| p.id != id);
     if next.posts.len() == db.posts.len() {
@@ -228,7 +247,24 @@ async fn upload(State(s): State<AppState>, body: Bytes) -> Result<impl IntoRespo
     *db = next;
     Ok((StatusCode::CREATED, Json(m)))
 }
-async fn media(State(s): State<AppState>, Path(id): Path<String>) -> Result<Response> {
+async fn media_info(State(s): State<AppState>, Path(id): Path<String>) -> Result<Json<Media>> {
+    s.db.lock()
+        .await
+        .media
+        .iter()
+        .find(|m| m.id == id)
+        .cloned()
+        .map(Json)
+        .ok_or(ApiError(
+            StatusCode::NOT_FOUND,
+            "Media tidak ditemukan.".into(),
+        ))
+}
+async fn media(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    request_headers: HeaderMap,
+) -> Result<Response> {
     let db = s.db.lock().await;
     let m = db
         .media
@@ -246,56 +282,53 @@ async fn media(State(s): State<AppState>, Path(id): Path<String>) -> Result<Resp
     let mut headers = HeaderMap::new();
     headers.insert(header::CONTENT_TYPE, m.mime.parse().map_err(internal)?);
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-    Ok((headers, bytes).into_response())
-}
-async fn integrations() -> Json<serde_json::Value> {
-    Json(
-        serde_json::json!({"mode":"demo","accounts":[],"providers":[{"id":"instagram","available":false,"reason":"Memerlukan aplikasi Meta, akun profesional, OAuth dan izin publishing/insights."},{"id":"tiktok","available":false,"reason":"Memerlukan aplikasi TikTok, Login Kit, izin Content Posting API dan audit."}]}),
-    )
-}
-async fn connect(Path(provider): Path<String>) -> Result<Json<serde_json::Value>> {
-    if !["instagram", "tiktok"].contains(&provider.as_str()) {
-        return Err(ApiError(
-            StatusCode::NOT_FOUND,
-            "Platform tidak ditemukan.".into(),
-        ));
+    headers.insert(header::ACCEPT_RANGES, "bytes".parse().unwrap());
+    if let Some(range) = request_headers.get(header::RANGE) {
+        let length = bytes.len();
+        let bounds = range
+            .to_str()
+            .ok()
+            .and_then(|r| r.strip_prefix("bytes="))
+            .and_then(|r| r.split_once('-'))
+            .and_then(|(start, end)| {
+                if start.is_empty() {
+                    let suffix = end.parse::<usize>().ok()?;
+                    if suffix == 0 {
+                        return None;
+                    }
+                    Some((length.saturating_sub(suffix), length.saturating_sub(1)))
+                } else {
+                    Some((
+                        start.parse::<usize>().ok()?,
+                        if end.is_empty() {
+                            length.saturating_sub(1)
+                        } else {
+                            end.parse::<usize>().ok()?.min(length.saturating_sub(1))
+                        },
+                    ))
+                }
+            });
+        if let Some((start, end)) = bounds.filter(|(start, end)| start <= end && *start < length) {
+            headers.insert(
+                header::CONTENT_RANGE,
+                format!("bytes {start}-{end}/{length}")
+                    .parse()
+                    .map_err(internal)?,
+            );
+            return Ok((
+                StatusCode::PARTIAL_CONTENT,
+                headers,
+                bytes[start..=end].to_vec(),
+            )
+                .into_response());
+        }
+        headers.insert(
+            header::CONTENT_RANGE,
+            format!("bytes */{length}").parse().map_err(internal)?,
+        );
+        return Ok((StatusCode::RANGE_NOT_SATISFIABLE, headers).into_response());
     }
-    Err(ApiError(
-        StatusCode::NOT_IMPLEMENTED,
-        "OAuth belum diaktifkan. Ikuti panduan integrasi di README; tidak ada akun yang terhubung."
-            .into(),
-    ))
-}
-async fn analytics() -> Json<serde_json::Value> {
-    let samples = [
-        (
-            "Rutinitas pagi yang bikin produktif",
-            "Reels",
-            "instagram",
-            48200,
-        ),
-        ("3 tools favorit kreator", "Video", "tiktok", 72100),
-        (
-            "Di balik layar: studio kecilku",
-            "Reels",
-            "instagram",
-            31500,
-        ),
-        ("Cara bikin konten dalam 15 menit", "Video", "tiktok", 58900),
-        ("Checklist sebelum posting", "Carousel", "instagram", 22400),
-        ("Satu hari jadi content creator", "Video", "tiktok", 41200),
-        (
-            "5 ide konten saat kehabisan ide",
-            "Carousel",
-            "instagram",
-            36700,
-        ),
-        ("Setup meja kerja minimalis", "Foto", "instagram", 18200),
-    ];
-    let records: Vec<_> = (0..56).map(|i| { let (title, format, platform, base) = samples[i % samples.len()]; let views = base * (70 + (i * 17 % 60)) / 100; let d = Utc::now() - chrono::Duration::days((i/2) as i64); serde_json::json!({"id":format!("sample-{i}"),"title":title,"format":format,"platform":platform,"date":d.to_rfc3339(),"hour":([9,12,18,19,20,21][i%6]),"views":views,"likes":views/19,"comments":views/260,"shares":views/145,"saves":views/96}) }).collect();
-    Json(
-        serde_json::json!({"source":"demo","records":records,"notice":"Data ilustrasi, bukan insights akun Anda."}),
-    )
+    Ok((headers, bytes).into_response())
 }
 fn app(state: AppState, origin: &str) -> Router {
     Router::new()
@@ -304,9 +337,23 @@ fn app(state: AppState, origin: &str) -> Router {
         .route("/api/posts/{id}", put(update_post).delete(delete_post))
         .route("/api/media", post(upload))
         .route("/api/media/{id}", get(media))
-        .route("/api/analytics", get(analytics))
-        .route("/api/integrations", get(integrations))
-        .route("/api/integrations/{provider}/connect", post(connect))
+        .route("/api/media/{id}/info", get(media_info))
+        .route("/api/analytics", get(social::analytics))
+        .route("/api/integrations", get(social::integrations))
+        .route(
+            "/api/integrations/{provider}/connect",
+            post(social::connect),
+        )
+        .route("/api/analytics/sync", post(social::sync))
+        .route(
+            "/api/integrations/{provider}",
+            axum::routing::delete(social::disconnect),
+        )
+        .route("/api/oauth/{provider}/start", get(social::start))
+        .route("/api/oauth/{provider}/callback", get(social::callback))
+        .route("/api/tiktok/creator", get(social::creator_info))
+        .route("/api/posts/{id}/publish", post(social::enqueue))
+        .route("/api/publishing", get(social::jobs))
         .fallback(|| async {
             (
                 StatusCode::NOT_FOUND,
@@ -348,22 +395,22 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
         .expect("Port unavailable");
-    println!("Instapload local API: http://{bind} — demo analytics; social publishing disabled");
-    axum::serve(
-        listener,
-        app(
-            AppState {
-                db: Arc::new(Mutex::new(db)),
-                dir,
-            },
-            &origin,
-        ),
-    )
-    .with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
-    .await
-    .unwrap();
+    let key = social::vault_key(&dir).expect("Cannot initialize token vault");
+    let state = AppState {
+        db: Arc::new(Mutex::new(db)),
+        dir,
+        social: Arc::new(social::Runtime::new(social::Config::from_env(), key)),
+    };
+    tokio::spawn(social::worker(state.clone()));
+    println!(
+        "Instapload API: http://{bind} ? live integrations; configure developer credentials before connecting"
+    );
+    axum::serve(listener, app(state, &origin))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+        .unwrap();
 }
 
 #[cfg(test)]
@@ -377,6 +424,7 @@ mod tests {
         let state = AppState {
             db: Arc::new(Mutex::new(Database::default())),
             dir: temp.path().into(),
+            social: Arc::new(social::Runtime::unconfigured()),
         };
         let router = app(state.clone(), "http://localhost:8081");
         let raw = b"\x89PNG\r\n\x1a\nheader-sniff-fixture";
@@ -466,6 +514,7 @@ mod tests {
         let state = AppState {
             db: Arc::new(Mutex::new(Database::default())),
             dir: temp.path().into(),
+            social: Arc::new(social::Runtime::unconfigured()),
         };
         let post = save(state.clone(), None, input())
             .await
@@ -492,12 +541,13 @@ mod tests {
         assert!(db.posts.is_empty());
     }
     #[tokio::test]
-    async fn api_exposes_demo_and_refuses_fake_connection() {
+    async fn api_has_no_dummy_data_and_requires_configuration() {
         let temp = tempfile::tempdir().unwrap();
         let router = app(
             AppState {
                 db: Arc::new(Mutex::new(Database::default())),
                 dir: temp.path().into(),
+                social: Arc::new(social::Runtime::unconfigured()),
             },
             "http://localhost:8081",
         );
@@ -522,6 +572,6 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

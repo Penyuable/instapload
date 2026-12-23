@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Instapload",
+    "slug": "instapload",
+    "scheme": "instapload",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.instapload.app"
+    },
+    "android": {
+      "package": "com.instapload.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#7560DA",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      ["expo-image-picker", {
+        "photosPermission": "Instapload memerlukan akses media untuk memilih foto dan video konten Anda.",
+        "cameraPermission": false,
+        "microphonePermission": false
+      }]
+    ]
+  }
+}

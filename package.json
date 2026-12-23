@@ -1,0 +1,17 @@
+{
+  "name": "instapload",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "web": "npm --prefix apps/client run web",
+    "start": "npm --prefix apps/client start",
+    "android": "npm --prefix apps/client run android",
+    "ios": "npm --prefix apps/client run ios",
+    "api": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/api.ps1",
+    "typecheck": "npm --prefix apps/client run typecheck",
+    "lint": "npm --prefix apps/client run lint",
+    "test": "npm --prefix apps/client test",
+    "test:api": "node scripts/smoke-api.mjs",
+    "build:web": "npm --prefix apps/client run build:web"
+  }
+}

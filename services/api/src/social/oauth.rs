@@ -175,13 +175,14 @@ async fn exchange(s: &AppState, provider: &str, code: &str) -> Result<()> {
             s.social
                 .client
                 .post("https://api.instagram.com/oauth/access_token")
-                .form(&[
-                    ("client_id", c.instagram_id.as_str()),
-                    ("client_secret", &c.instagram_secret),
-                    ("grant_type", "authorization_code"),
-                    ("redirect_uri", &c.callback(provider)),
-                    ("code", code),
-                ]),
+                .multipart(
+                    reqwest::multipart::Form::new()
+                        .text("client_id", c.instagram_id.clone())
+                        .text("client_secret", c.instagram_secret.clone())
+                        .text("grant_type", "authorization_code")
+                        .text("redirect_uri", c.callback(provider))
+                        .text("code", code.to_owned()),
+                ),
             "Instagram",
         )
         .await?;
@@ -314,7 +315,14 @@ pub async fn disconnect(
     Path(provider): Path<String>,
 ) -> Result<Json<Value>> {
     let _guard = s.social.operation.lock().await;
-    let (account, token) = token_for(&s, &provider).await?;
+    let account =
+        s.db.lock()
+            .await
+            .accounts
+            .iter()
+            .find(|a| a.provider == provider)
+            .cloned()
+            .ok_or(bad("Akun belum terhubung."))?;
     {
         let db = s.db.lock().await;
         if db.jobs.iter().any(|j| {
@@ -326,34 +334,39 @@ pub async fn disconnect(
             ));
         }
     }
-    let revoked = if provider == "tiktok" {
-        provider_json(
-            s.social
-                .client
-                .post("https://open.tiktokapis.com/v2/oauth/revoke/")
-                .form(&[
-                    ("client_key", s.social.config.tiktok_key.as_str()),
-                    ("client_secret", &s.social.config.tiktok_secret),
-                    ("token", &token.access_token),
-                ]),
-            "TikTok",
-        )
-        .await
-        .is_ok()
+    let token = s.social.open(&account.sealed_token).ok();
+    let revoked = if let Some(token) = token {
+        if provider == "tiktok" {
+            provider_json(
+                s.social
+                    .client
+                    .post("https://open.tiktokapis.com/v2/oauth/revoke/")
+                    .form(&[
+                        ("client_key", s.social.config.tiktok_key.as_str()),
+                        ("client_secret", &s.social.config.tiktok_secret),
+                        ("token", &token.access_token),
+                    ]),
+                "TikTok",
+            )
+            .await
+            .is_ok()
+        } else {
+            provider_json(
+                s.social
+                    .client
+                    .delete(
+                        s.social
+                            .config
+                            .graph(&format!("{}/permissions", account.user_id)),
+                    )
+                    .bearer_auth(&token.access_token),
+                "Instagram",
+            )
+            .await
+            .is_ok()
+        }
     } else {
-        provider_json(
-            s.social
-                .client
-                .delete(
-                    s.social
-                        .config
-                        .graph(&format!("{}/permissions", account.user_id)),
-                )
-                .bearer_auth(&token.access_token),
-            "Instagram",
-        )
-        .await
-        .is_ok()
+        false
     };
     let mut db = s.db.lock().await;
     let mut next = db.clone();
@@ -369,6 +382,107 @@ pub async fn disconnect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn oauth_ticket_cookie_and_cancellation_are_single_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = Runtime::new(
+            Config {
+                instagram_id: "test-app".into(),
+                instagram_secret: "test-secret".into(),
+                public_api: "https://api.example.com".into(),
+                return_url: "http://localhost:8081/accounts".into(),
+                ..Config::default()
+            },
+            [1; 32],
+        );
+        let s = AppState {
+            db: Arc::new(Mutex::new(Database::default())),
+            dir: dir.path().into(),
+            social: Arc::new(runtime),
+        };
+        let Json(result) = super::super::connect(State(s.clone()), Path("instagram".into()))
+            .await
+            .unwrap_or_else(|_| panic!("ticket"));
+        let link = reqwest::Url::parse(result["url"].as_str().unwrap()).unwrap();
+        let ticket = link
+            .query_pairs()
+            .find(|(key, _)| key == "ticket")
+            .unwrap()
+            .1
+            .into_owned();
+        let response = start(
+            State(s.clone()),
+            Path("instagram".into()),
+            Query(Start {
+                ticket: ticket.clone(),
+            }),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("start"));
+        let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(
+            cookie.contains("HttpOnly")
+                && cookie.contains("Secure")
+                && cookie.contains("SameSite=Lax")
+        );
+        let target =
+            reqwest::Url::parse(response.headers()[header::LOCATION].to_str().unwrap()).unwrap();
+        assert_eq!(target.host_str(), Some("www.instagram.com"));
+        let state = target
+            .query_pairs()
+            .find(|(key, _)| key == "state")
+            .unwrap()
+            .1
+            .into_owned();
+        assert!(
+            start(
+                State(s.clone()),
+                Path("instagram".into()),
+                Query(Start { ticket })
+            )
+            .await
+            .is_err()
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            format!("instapload_oauth_instagram={state}")
+                .parse()
+                .unwrap(),
+        );
+        let response = callback(
+            State(s.clone()),
+            Path("instagram".into()),
+            headers.clone(),
+            Query(Callback {
+                code: None,
+                state: Some(state.clone()),
+                error: Some("access_denied".into()),
+            }),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("cancel callback"));
+        assert!(
+            response.headers()[header::LOCATION]
+                .to_str()
+                .unwrap()
+                .contains("oauth=cancelled")
+        );
+        assert!(
+            callback(
+                State(s),
+                Path("instagram".into()),
+                headers,
+                Query(Callback {
+                    code: None,
+                    state: Some(state),
+                    error: Some("access_denied".into())
+                })
+            )
+            .await
+            .is_err()
+        );
+    }
     #[test]
     fn cookies_require_exact_provider_binding() {
         let mut h = HeaderMap::new();

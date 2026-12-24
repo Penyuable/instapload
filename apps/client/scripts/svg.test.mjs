@@ -28,5 +28,5 @@ test('actual SVG component renders for web without invalid transform-origin DOM 
 });
 test('no provider metrics renders an unavailable state and no invented platform share',()=>{
  const markup=renderToStaticMarkup(React.createElement(PlatformDonut,{total:null,share:0}));
- assert.match(markup,/belum ada views/);assert.doesNotMatch(markup,/stroke="#9981df"/);
+ assert.match(markup,/belum ada views/);assert.doesNotMatch(markup,/stroke-dasharray/);
 });

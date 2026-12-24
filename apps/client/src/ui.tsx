@@ -12,14 +12,14 @@ import {
 import Feather from "@expo/vector-icons/Feather";
 import { Platform, platforms } from "./model";
 export const colors = {
-  bg: "#f7f8fc",
+  bg: "#f7f8f7",
   card: "#ffffff",
-  ink: "#252c43",
-  muted: "#858b9d",
-  purple: "#7560da",
-  purpleLight: "#f0ecfc",
-  border: "#ebedf4",
-  green: "#389d83",
+  ink: "#202724",
+  muted: "#77817b",
+  accent: "#35685a",
+  accentSoft: "#eef4f1",
+  border: "#e4e8e5",
+  green: "#2f8065",
 };
 export type IconName = React.ComponentProps<typeof Feather>["name"];
 export function Icon({
@@ -104,7 +104,7 @@ export function Button({
         s.button,
         small && { paddingVertical: 9, paddingHorizontal: 13, minHeight: 36 },
         variant === "primary"
-          ? { backgroundColor: colors.purple }
+          ? { backgroundColor: colors.ink }
           : variant === "secondary"
             ? {
                 backgroundColor: "#fff",
@@ -132,8 +132,8 @@ export function Button({
 }
 export function Pill({
   children,
-  color = colors.purple,
-  bg = colors.purpleLight,
+  color = colors.accent,
+  bg = colors.accentSoft,
 }: {
   children: ReactNode;
   color?: string;
@@ -187,7 +187,7 @@ export function SectionHead({
           <Txt
             style={{
               color: colors.muted,
-              fontSize: 11,
+              fontSize: 12,
               marginTop: 5,
               lineHeight: 17,
             }}
@@ -213,12 +213,12 @@ export function Empty({
     <View style={{ alignItems: "center", padding: 36, gap: 13 }}>
       <View
         style={{
-          backgroundColor: colors.purpleLight,
-          borderRadius: 16,
+          backgroundColor: colors.accentSoft,
+          borderRadius: 12,
           padding: 16,
         }}
       >
-        <Icon name="inbox" color={colors.purple} size={27} />
+        <Icon name="inbox" color={colors.accent} size={27} />
       </View>
       <Txt style={{ fontWeight: "700", fontSize: 16, textAlign: "center" }}>
         {title}
@@ -250,7 +250,7 @@ export const s = StyleSheet.create({
   button: {
     paddingVertical: 12,
     paddingHorizontal: 18,
-    borderRadius: 9,
+    borderRadius: 8,
     flexDirection: "row",
     gap: 8,
     alignItems: "center",
@@ -274,7 +274,7 @@ export const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
   field: {
     borderWidth: 1,
-    borderColor: "#e3e6ef",
+    borderColor: "#dce3de",
     borderRadius: 9,
     padding: 12,
     fontSize: 13,

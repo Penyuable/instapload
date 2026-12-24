@@ -260,6 +260,19 @@ async fn media_info(State(s): State<AppState>, Path(id): Path<String>) -> Result
             "Media tidak ditemukan.".into(),
         ))
 }
+#[derive(Deserialize)]
+struct MediaQuery {
+    grant: String,
+}
+async fn public_media(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<MediaQuery>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    s.social.verify_media_grant(&id, &query.grant)?;
+    media(State(s), Path(id), headers).await
+}
 async fn media(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -338,6 +351,7 @@ fn app(state: AppState, origin: &str) -> Router {
         .route("/api/media", post(upload))
         .route("/api/media/{id}", get(media))
         .route("/api/media/{id}/info", get(media_info))
+        .route("/api/public-media/{id}", get(public_media))
         .route("/api/analytics", get(social::analytics))
         .route("/api/integrations", get(social::integrations))
         .route(
@@ -374,7 +388,8 @@ fn app(state: AppState, origin: &str) -> Router {
                     axum::http::Method::PUT,
                     axum::http::Method::DELETE,
                 ])
-                .allow_headers([header::CONTENT_TYPE]),
+                .allow_headers([header::CONTENT_TYPE, header::RANGE])
+                .expose_headers([header::CONTENT_RANGE, header::ACCEPT_RANGES]),
         )
         .with_state(state)
 }
@@ -461,6 +476,25 @@ mod tests {
                 .unwrap()
                 .as_ref(),
             raw
+        );
+        let response = router
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(format!("/api/media/{}", uploaded.id))
+                    .header(header::RANGE, "bytes=0-7")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap()
+                .as_ref(),
+            &raw[..8]
         );
         let response = router
             .oneshot(
@@ -562,6 +596,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(body["source"], "live");
+        assert_eq!(body["records"], serde_json::json!([]));
         let response = router
             .oneshot(
                 axum::http::Request::builder()
@@ -573,5 +615,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+    #[test]
+    fn legacy_drafts_load_without_synthetic_accounts_or_metrics() {
+        let db: Database = serde_json::from_str(r#"{"posts":[],"media":[]}"#).unwrap();
+        assert!(db.accounts.is_empty());
+        assert!(db.metrics.is_empty());
+        assert!(db.jobs.is_empty());
     }
 }

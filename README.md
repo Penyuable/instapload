@@ -2,7 +2,7 @@
 
 Aplikasi workspace kreator untuk web, Android, dan iOS. Frontend React Native + Expo + TypeScript; backend Rust + Axum. Kebutuhan asli dan batas MVP ada di [PRD.md](PRD.md).
 
-**Status: MVP development lokal.** Draft dan media benar-benar tersimpan di backend. Analytics dan rekomendasi memakai data contoh berlabel demo. OAuth Instagram/TikTok, sinkronisasi insights, serta publishing sosial **belum diimplementasikan**; memilih platform atau tanggal tidak mengirim konten ke akun sosial.
+**Status: aplikasi satu workspace lokal dengan integrasi API asli.** OAuth Instagram/TikTok, token vault terenkripsi, sinkronisasi insights, preview media, persetujuan publikasi, dan worker pengiriman sudah diimplementasikan. Tidak ada analytics dummy. Tanpa akun terhubung, analytics dan saran konten kosong. Pengguna belum memiliki aplikasi developer/domain HTTPS, sehingga koneksi dan publikasi akun asli belum dapat diuji. Ikuti [panduan konfigurasi](docs/INTEGRATIONS.md).
 
 ## Menjalankan di Windows
 
@@ -20,7 +20,7 @@ Terminal kedua:
 npm.cmd run web
 ```
 
-Buka **http://localhost:8081**. API berjalan di **http://localhost:8080/api/health**. Aplikasi masih dapat menampilkan contoh analytics saat API offline, tetapi tidak akan mengklaim berhasil menyimpan draft.
+Buka **http://localhost:8081/dashboard**. API berjalan di **http://localhost:8080/api/health**. Saat API offline, aplikasi menampilkan kesalahan atau cache akun asli yang sebelumnya sudah dimuat; tidak membuat data pengganti.
 
 Untuk instalasi ulang frontend:
 
@@ -48,8 +48,8 @@ Untuk emulator Android yang telah terpasang: `npm.cmd run android`. Simulator/bu
 
 ```powershell
 cd apps/client
-npx.cmd eas-cli build --platform android --profile preview
-npx.cmd eas-cli build --platform ios --profile production
+npx.cmd eas-cli@latest build --platform android --profile preview
+npx.cmd eas-cli@latest build --platform ios --profile production
 ```
 
 `eas.json` sudah disediakan. Ganti bundle identifier/package `com.instapload.app` dengan identifier milik Anda sebelum distribusi. Build APK/IPA, signing, dan pengujian perangkat fisik belum dijalankan.
@@ -58,31 +58,41 @@ npx.cmd eas-cli build --platform ios --profile production
 
 - Dashboard adaptif, grafik tayangan, distribusi platform, ranking konten. Navigasi Expo Router menggunakan URL `/dashboard`, `/calendar`, `/content`, `/analytics`, `/ideas`, dan `/accounts`.
 - Filter Instagram/TikTok dan periode 7/30 hari; semua angka dan rekomendasi mengikuti filter.
-- Analytics: interaksi = likes + komentar + shares + saves; engagement rate = total interaksi / total views. Ranking format/jam memakai rata-rata views per sampel. Ekspor CSV di web, share CSV di mobile.
-- Rekomendasi heuristik dengan alasan dari dataset demo; tombol membuat draft yang dapat diedit. Tidak memakai model AI eksternal atau mengklaim prediksi hasil.
+- Analytics memakai data provider; interaksi = likes + komentar + shares. Engagement rate memakai konten dengan interaksi dan views lengkap pada populasi yang sama. Saves diekspor terpisah jika tersedia. Metrik yang hilang tetap `null`, bukan nol. Grafik mengelompokkan akumulasi views menurut tanggal unggah, bukan histori views harian.
+- Rekomendasi heuristik dengan alasan dari performa akun; tidak dibuat jika views belum tersedia. Tidak memakai model AI eksternal atau mengklaim prediksi hasil.
 - Composer: pilih/unggah foto atau video maksimal 50 MB, caption, platform, format, simpan/edit draft atau rencana lokal dengan zona waktu perangkat.
 - Kalender bulanan, pilih tanggal, lihat/edit rencana konten.
-- Pustaka dengan pencarian/filter, preview foto, hapus dengan konfirmasi. Video ditampilkan sebagai penanda media, belum ada player/transcoding.
-- Halaman akun menjelaskan status dan kebutuhan OAuth; tidak meminta password sosial.
+- Pustaka dengan pencarian/filter, preview foto/video pada dialog publikasi, hapus dengan konfirmasi, dan riwayat job pengiriman.
+- Halaman akun menyediakan login OAuth resmi, status konfigurasi, sinkronisasi, dan pemutusan koneksi/revoke. Aplikasi tidak meminta password sosial.
+- Publisher Instagram untuk satu JPEG atau Reels; publisher TikTok untuk satu video dengan creator info, pilihan privasi eksplisit, disclosure dan consent. Status terbit memerlukan konfirmasi platform; operasi yang belum terkonfirmasi tidak diputar ulang otomatis.
 
 ## Penyimpanan dan API
 
-`services/api/data/database.json` berisi draft/metadata media. Upload disimpan di `services/api/data/uploads/`. Penulisan database memakai file sementara dan atomic replace; akses penulisan diserialkan dalam satu proses. Cadangkan seluruh folder `data`. Jalankan satu instance API per folder data. Jangan gunakan penyimpanan ini sebagai database produksi multi-instance.
+`services/api/data/database.json` berisi draft, metadata media, akun dengan token terenkripsi, cache insights, dan job publikasi. Upload disimpan di `data/uploads/`. Kunci lokal dibuat di `data/token.key` jika `TOKEN_ENCRYPTION_KEY` tidak disediakan. Cadangkan data beserta kunci aslinya. Penulisan database memakai atomic replace dan satu proses. Penyimpanan ini belum untuk produksi multi-instance.
 
 Header berkas dicek untuk JPEG, PNG, WebP, serta container MP4/MOV yang didukung; pemeriksaan ini bukan decode penuh, antivirus, atau validasi spesifikasi publikasi platform. Menghapus draft atau melepas media tidak menghapus berkas upload agar tidak merusak referensi; cleanup media yatim belum tersedia.
 
 | Endpoint | Fungsi |
 | --- | --- |
-| `GET /api/health` | Status local development dan publishing nonaktif |
+| `GET /api/health` | Status API, mode live, jumlah akun terhubung |
 | `GET /api/posts` | Daftar draft/rencana tersimpan |
 | `POST /api/posts` | Buat draft/rencana |
 | `PUT /api/posts/:id` | Edit konten |
 | `DELETE /api/posts/:id` | Hapus konten |
 | `POST /api/media` | Upload raw binary body, maksimal 50 MB |
 | `GET /api/media/:id` | Baca media berdasarkan ID |
-| `GET /api/analytics` | Dataset demo 56 sampel |
-| `GET /api/integrations` | Status provider belum tersedia |
-| `POST /api/integrations/:provider/connect` | `501`, OAuth belum diimplementasikan |
+| `GET /api/media/:id/info` | Metadata media untuk preview |
+| `GET /api/public-media/:id?grant=...` | Media publikasi dengan grant satu jam |
+| `GET /api/analytics` | Cache metrik asli, nilai hilang tetap null |
+| `POST /api/analytics/sync` | Mulai sinkronisasi background |
+| `GET /api/integrations` | Akun, status konfigurasi dan sinkronisasi |
+| `POST /api/integrations/:provider/connect` | Ticket login resmi; 503 jika konfigurasi belum lengkap |
+| `GET /api/oauth/:provider/start` | Ticket → redirect provider dan cookie state |
+| `GET /api/oauth/:provider/callback` | Validasi state, exchange token, redirect kembali |
+| `DELETE /api/integrations/:provider` | Hapus token/cache lokal dan coba revoke provider |
+| `GET /api/tiktok/creator` | Creator info untuk UI privasi/consent |
+| `POST /api/posts/:id/publish` | Antrekan snapshot publikasi yang disetujui |
+| `GET /api/publishing` | Riwayat dan status job |
 
 Contoh payload draft:
 
@@ -100,13 +110,15 @@ Contoh payload draft:
 
 Rencana memakai `status: "planned"` dan `scheduled_at` ISO 8601 berzona waktu di masa depan. API tidak menerima status `published` dari klien.
 
-## Integrasi sosial berikutnya
+## Mengaktifkan integrasi sosial
 
 Username diambil setelah OAuth resmi dan pemilik akun memberikan izin. Login dengan username saja tidak memberi hak upload.
 
 Instagram memerlukan aplikasi Meta, akun profesional, redirect HTTPS, izin publishing/insights, serta app review sesuai skenario. TikTok memerlukan aplikasi developer, Login Kit dan izin Content Posting API; Direct Post dibatasi privat sebelum audit. Daftar scope dan metrik harus disesuaikan dengan persetujuan aplikasi dan dokumentasi terbaru.
 
-Sebelum publikasi nyata perlu dibuat: OAuth callback + validasi state, token vault/enkripsi token di backend, refresh/revoke, sinkronisasi insights, adapter publishing per platform, creator info/privacy/consent TikTok, pemrosesan media, status polling/webhook dan worker dengan retry/idempotency. Untuk hosting publik juga perlu auth pengguna, isolasi tenant, database produksi, object storage, HTTPS, pembatasan request dan observability. Tidak ada secret sosial yang perlu ditempelkan ke chat atau frontend.
+Isi konfigurasi pada `services/api/.env` mengikuti [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md), termasuk redirect URI yang tepat. Kode integrasi telah tersedia, tetapi persetujuan aplikasi dan pengujian sandbox/live harus dilakukan dengan akun yang sah. Kalender tetap rencana lokal; publish dijalankan melalui tombol publikasi dan consent eksplisit.
+
+Jangan mengekspos seluruh API operator lokal ke internet. Panduan menjelaskan reverse proxy untuk callback OAuth dan media publikasi bergrant. Layanan publik multiuser masih memerlukan auth workspace, isolasi tenant, database/object storage produksi, webhook, pembatasan request, dan observability.
 
 Referensi: [Expo web](https://docs.expo.dev/workflow/web/), [Meta Instagram API](https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api), [TikTok Content Posting](https://developers.tiktok.com/doc/en/content-posting-api-get-started/), [TikTok sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines/).
 
@@ -140,6 +152,7 @@ Dependensi transitif css-what, domutils, minimatch, dan plist di-override ke ver
 apps/client/       React Native, Expo, TypeScript
   src/             UI, screens, composer, API client, analytics logic
 services/api/      Rust API dan tes backend
+  src/social/      OAuth, insights, token vault dan publisher asli
 scripts/api.ps1    Startup Windows + portable linker path
 docs/              Catatan verifikasi
 PRD.md             Prompt asli, kebutuhan, dan scope

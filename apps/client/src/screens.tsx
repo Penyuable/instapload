@@ -46,6 +46,7 @@ export function ContentScreen({
   remove,
   online,
   publish,
+  publishingBlocked,
 }: {
   posts: ContentPost[];
   search: string;
@@ -54,7 +55,8 @@ export function ContentScreen({
   create: () => void;
   remove: (post: ContentPost) => void;
   online: boolean;
-  publish: (post:ContentPost)=>void;
+  publish: (post: ContentPost) => void;
+  publishingBlocked: boolean;
 }) {
   const [status, setStatus] = useState("all");
   const [platform, setPlatform] = useState("all");
@@ -168,12 +170,12 @@ export function ContentScreen({
                       height: 60,
                       borderRadius: 9,
                       overflow: "hidden",
-                      backgroundColor: colors.purpleLight,
+                      backgroundColor: colors.accentSoft,
                       alignItems: "center",
                       justifyContent: "center",
                     }}
                   >
-                    <Icon name="film" color={colors.purple} />
+                    <Icon name="film" color={colors.accent} />
                     <Image
                       source={{ uri: `${API_URL}/api/media/${p.media_id}` }}
                       style={{ position: "absolute", width: 55, height: 60 }}
@@ -185,8 +187,8 @@ export function ContentScreen({
                 )}
                 <View style={{ flex: 1, gap: 8 }}>
                   <Pill
-                    color={p.status === "draft" ? "#8c83a4" : colors.green}
-                    bg={p.status === "draft" ? "#f1eef7" : "#eaf6f1"}
+                    color={p.status === "draft" ? "#6e7c72" : colors.green}
+                    bg={p.status === "draft" ? "#f1f4f1" : "#eaf6f1"}
                   >
                     {p.status === "draft" ? "Draft" : "Rencana lokal"}
                   </Pill>
@@ -256,7 +258,13 @@ export function ContentScreen({
                   variant="ghost"
                   onPress={() => remove(p)}
                 />
-                <Button small label="Publikasikan" icon="send" disabled={!online||!p.media_id} onPress={()=>publish(p)}/>
+                <Button
+                  small
+                  label="Publikasikan"
+                  icon="send"
+                  disabled={!online || !p.media_id || publishingBlocked}
+                  onPress={() => publish(p)}
+                />
               </View>
             </Card>
           ))}
@@ -372,10 +380,10 @@ export function CalendarScreen({
                     padding: 10,
                     gap: 6,
                     backgroundColor: active
-                      ? colors.purpleLight
+                      ? colors.accentSoft
                       : valid
                         ? "#fff"
-                        : "#fafbfe",
+                        : "#f9faf9",
                   }}
                 >
                   {valid && (
@@ -385,7 +393,7 @@ export function CalendarScreen({
                           fontSize: 12,
                           fontWeight: active ? "700" : "400",
                           color: active
-                            ? colors.purple
+                            ? colors.accent
                             : key(date) === key(new Date())
                               ? colors.green
                               : colors.ink,
@@ -402,13 +410,13 @@ export function CalendarScreen({
                                 style={{
                                   width: 5,
                                   height: 5,
-                                  backgroundColor: colors.purple,
+                                  backgroundColor: colors.accent,
                                   borderRadius: 5,
                                 }}
                               />
                             ))}
                           </View>
-                          <Txt style={{ fontSize: 9, color: colors.purple }}>
+                          <Txt style={{ fontSize: 9, color: colors.accent }}>
                             {contents.length} konten
                           </Txt>
                         </>
@@ -454,7 +462,7 @@ export function CalendarScreen({
                 },
               ]}
             >
-              <Icon name="clock" color={colors.purple} />
+              <Icon name="clock" color={colors.accent} />
               <Txt style={{ fontWeight: "600" }}>
                 {new Date(p.scheduled_at!).toLocaleTimeString("id-ID", {
                   hour: "2-digit",
@@ -567,6 +575,11 @@ export function AnalyticsScreen({
             title="Format yang paling bekerja"
             subtitle="Diurutkan berdasarkan rata-rata views, bukan jumlah unggahan"
           />
+          {!stats.groups.length && (
+            <Txt style={{ fontSize: 12, color: colors.muted, lineHeight: 21 }}>
+              Belum ada views yang tersedia pada periode ini.
+            </Txt>
+          )}
           {stats.groups.map((g, i) => (
             <View key={g.format} style={{ marginBottom: 20, gap: 9 }}>
               <View style={[s.row, { justifyContent: "space-between" }]}>
@@ -583,20 +596,20 @@ export function AnalyticsScreen({
               <View
                 style={{
                   height: 7,
-                  backgroundColor: "#f3f1f9",
+                  backgroundColor: "#f1f4f2",
                   borderRadius: 8,
                 }}
               >
                 <View
                   style={{
-                    width: `${((stats.groups[0].average ? g.average / stats.groups[0].average : 0)) * 100}%`,
+                    width: `${(stats.groups[0].average ? g.average / stats.groups[0].average : 0) * 100}%`,
                     height: 7,
                     borderRadius: 8,
                     backgroundColor: [
-                      "#8c74db",
-                      "#b3a3e5",
-                      "#cec3ed",
-                      "#e0d8f4",
+                      "#497f6d",
+                      "#719b8a",
+                      "#9fbcb0",
+                      "#cddcd3",
                     ][i],
                   }}
                 />
@@ -609,6 +622,12 @@ export function AnalyticsScreen({
             title="Jam unggah untuk diuji"
             subtitle="Korelasi jam unggah dan akumulasi views; bukan data aktivitas audiens"
           />
+          {!stats.hours.length && (
+            <Txt style={{ fontSize: 12, color: colors.muted, lineHeight: 21 }}>
+              Sinkronkan konten yang memiliki metrik views untuk melihat pola
+              jam unggah.
+            </Txt>
+          )}
           {stats.hours.slice(0, 4).map((h, i) => (
             <View
               key={h.hour}
@@ -626,10 +645,10 @@ export function AnalyticsScreen({
                 style={{
                   padding: 9,
                   borderRadius: 8,
-                  backgroundColor: colors.purpleLight,
+                  backgroundColor: colors.accentSoft,
                 }}
               >
-                <Icon name="clock" color={colors.purple} size={15} />
+                <Icon name="clock" color={colors.accent} size={15} />
               </View>
               <View style={{ flex: 1 }}>
                 <Txt style={{ fontWeight: "600", fontSize: 12 }}>
@@ -671,39 +690,46 @@ export function IdeasScreen({
     <View style={{ gap: 20 }}>
       <View
         style={{
-          backgroundColor: "#eeebfa",
+          backgroundColor: "#f2f5f3",
           padding: 25,
           borderRadius: 16,
           flexDirection: "row",
           gap: 16,
         }}
       >
-        <Icon name="zap" size={24} color={colors.purple} />
+        <Icon name="zap" size={24} color={colors.accent} />
         <View style={{ flex: 1, gap: 8 }}>
           <Txt style={{ fontWeight: "700", fontSize: 18 }}>
             Inspirasi dengan alasan, bukan tebakan.
           </Txt>
-          <Txt style={{ color: "#8b819f", lineHeight: 21, fontSize: 12 }}>
+          <Txt style={{ color: "#77817b", lineHeight: 21, fontSize: 12 }}>
             Rekomendasi berikut dihitung dari data akun pada filter terpilih.
             Gunakan sebagai ide eksperimen; hasil konten berikutnya tidak
             dijamin.
           </Txt>
         </View>
       </View>
-      {!ideas.length && <Card><Empty title="Belum cukup data untuk rekomendasi" text="Hubungkan akun, sinkronkan konten, lalu pilih periode yang memiliki views. Saran hanya dibuat dari performa akun sebenarnya." /></Card>}
+      {!ideas.length && (
+        <Card>
+          <Empty
+            title="Belum cukup data untuk rekomendasi"
+            text="Hubungkan akun, sinkronkan konten, lalu pilih periode yang memiliki views. Saran hanya dibuat dari performa akun sebenarnya."
+          />
+        </Card>
+      )}
       {ideas.map((idea, i) => (
         <Card key={idea.title}>
           <View style={[s.row, { gap: 14, alignItems: "flex-start" }]}>
             <View
               style={{
                 padding: 15,
-                backgroundColor: ["#f0ecfc", "#eaf7f1", "#fdf5e7"][i],
+                backgroundColor: ["#eef4f1", "#eef5f0", "#f7f5ef"][i],
                 borderRadius: 13,
               }}
             >
               <Icon
                 name={i === 0 ? "trending-up" : i === 1 ? "play-circle" : "sun"}
-                color={[colors.purple, colors.green, "#c79d57"][i]}
+                color={[colors.accent, colors.green, "#c79d57"][i]}
                 size={23}
               />
             </View>

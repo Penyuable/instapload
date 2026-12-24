@@ -43,17 +43,22 @@ export const platforms: Record<
   Platform,
   { name: string; color: string; bg: string }
 > = {
-  instagram: { name: "Instagram", color: "#b74b8b", bg: "#fceef5" },
-  tiktok: { name: "TikTok", color: "#29304a", bg: "#edf0f5" },
+  instagram: { name: "Instagram", color: "#936174", bg: "#f7f1f2" },
+  tiktok: { name: "TikTok", color: "#34423b", bg: "#f0f3f1" },
 };
-export const compact = (n: number | null) => n === null ? '—' :
-  new Intl.NumberFormat("id-ID", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(n);
-export const number = (n: number | null) => n === null ? '—' : new Intl.NumberFormat("id-ID").format(n);
+export const compact = (n: number | null) =>
+  n === null
+    ? "—"
+    : new Intl.NumberFormat("id-ID", {
+        notation: "compact",
+        maximumFractionDigits: 1,
+      }).format(n);
+export const number = (n: number | null) =>
+  n === null ? "—" : new Intl.NumberFormat("id-ID").format(n);
 export const interactions = (m: Metric) =>
-  m.likes === null || m.comments === null || m.shares === null ? null : m.likes + m.comments + m.shares;
+  m.likes === null || m.comments === null || m.shares === null
+    ? null
+    : m.likes + m.comments + m.shares;
 export function selectMetrics(
   records: Metric[],
   platform: PlatformFilter,
@@ -69,12 +74,16 @@ export function selectMetrics(
   );
 }
 export function summarize(records: Metric[]) {
-  const known = records.filter((m): m is Metric & {views:number} => m.views !== null);
-  const views = known.reduce((s,m)=>s+m.views,0);
-  const complete = known.filter(m=>interactions(m)!==null);
-  const completeViews = complete.reduce((s,m)=>s+m.views,0);
-  const engagement = records.reduce((s,m)=>s+(interactions(m) ?? 0),0);
-  const engagementKnown = records.filter(m=>interactions(m)!==null).length;
+  const known = records.filter(
+    (m): m is Metric & { views: number } => m.views !== null,
+  );
+  const views = known.reduce((s, m) => s + m.views, 0);
+  const complete = known.filter((m) => interactions(m) !== null);
+  const completeViews = complete.reduce((s, m) => s + m.views, 0);
+  const engagement = records.reduce((s, m) => s + (interactions(m) ?? 0), 0);
+  const engagementKnown = records.filter(
+    (m) => interactions(m) !== null,
+  ).length;
   const groups = Object.entries(
     known.reduce<Record<string, { count: number; views: number }>>((a, m) => {
       const g = a[m.format] ?? { count: 0, views: 0 };
@@ -108,12 +117,18 @@ export function summarize(records: Metric[]) {
   return {
     views,
     engagement,
-    rate: completeViews ? complete.reduce((s,m)=>s+(interactions(m) ?? 0),0) / completeViews * 100 : null,
-    rateKnown: complete.length, viewsKnown: known.length, engagementKnown,
+    rate: completeViews
+      ? (complete.reduce((s, m) => s + (interactions(m) ?? 0), 0) /
+          completeViews) *
+        100
+      : null,
+    rateKnown: complete.length,
+    viewsKnown: known.length,
+    engagementKnown,
     count: records.length,
     groups,
     hours,
-    top: [...known].sort((a,b)=>b.views-a.views),
+    top: [...known].sort((a, b) => b.views - a.views),
   };
 }
 export function getIdeas(records: Metric[]): Idea[] {

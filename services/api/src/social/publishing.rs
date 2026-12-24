@@ -249,12 +249,15 @@ pub async fn worker(s: AppState) {
         for mut job in jobs {
             let _guard = s.social.operation.lock().await;
             if let Err(ApiError(_, message)) = advance(&s, &mut job).await {
+                job.attempts += 1;
                 job.error = Some(message);
                 job.status =
                     if ["initializing", "uploading", "publishing"].contains(&job.status.as_str()) {
                         "needs_review".into()
                     } else if job.status == "processing" && job.attempts < 120 {
                         "processing".into()
+                    } else if job.status == "processing" {
+                        "needs_review".into()
                     } else {
                         "failed".into()
                     };
@@ -283,7 +286,12 @@ async fn advance(s: &AppState, job: &mut Job) -> Result<()> {
         job.status = "initializing".into();
         store_job(s, job).await?;
         if job.provider == "instagram" {
-            let public = format!("{}/api/media/{}", s.social.config.public_api, media.id);
+            let public = format!(
+                "{}/api/public-media/{}?grant={}",
+                s.social.config.public_api,
+                media.id,
+                s.social.media_grant(&media.id)?
+            );
             let mut params = vec![("caption", job.snapshot.caption.clone())];
             if media.mime == "image/jpeg" {
                 params.push(("image_url", public));
@@ -306,31 +314,17 @@ async fn advance(s: &AppState, job: &mut Job) -> Result<()> {
         } else {
             let info = query_creator(s, &token).await?;
             check_tiktok(&job.options, &info)?;
-            let body=provider_json(s.social.client.post("https://open.tiktokapis.com/v2/post/publish/video/init/").bearer_auth(&token.access_token).json(&json!({"post_info":{"title":job.snapshot.caption,"privacy_level":job.options.privacy_level,"disable_duet":job.options.disable_duet,"disable_comment":job.options.disable_comment,"disable_stitch":job.options.disable_stitch,"brand_content_toggle":job.options.brand_content,"brand_organic_toggle":job.options.brand_organic,"is_aigc":job.options.is_aigc},"source_info":{"source":"FILE_UPLOAD","video_size":media.size,"chunk_size":media.size,"total_chunk_count":1}})),"TikTok").await?;
+            let public = format!(
+                "{}/api/public-media/{}?grant={}",
+                s.social.config.public_api,
+                media.id,
+                s.social.media_grant(&media.id)?
+            );
+            let body=provider_json(s.social.client.post("https://open.tiktokapis.com/v2/post/publish/video/init/").bearer_auth(&token.access_token).json(&json!({"post_info":{"title":job.snapshot.caption,"privacy_level":job.options.privacy_level,"disable_duet":job.options.disable_duet,"disable_comment":job.options.disable_comment,"disable_stitch":job.options.disable_stitch,"brand_content_toggle":job.options.brand_content,"brand_organic_toggle":job.options.brand_organic,"is_aigc":job.options.is_aigc},"source_info":{"source":"PULL_FROM_URL","video_url":public}})),"TikTok").await?;
             let data = body
                 .get("data")
-                .ok_or(bad("TikTok tidak mengembalikan sesi upload."))?;
+                .ok_or(bad("TikTok tidak mengembalikan ID publikasi."))?;
             job.remote_id = Some(required(data, "publish_id")?);
-            let url = reqwest::Url::parse(&required(data, "upload_url")?)
-                .map_err(|_| bad("Upload URL TikTok tidak valid."))?;
-            if url.scheme() != "https"
-                || !url.host_str().is_some_and(|h| {
-                    h == "open-upload.tiktokapis.com" || h.ends_with(".tiktokapis.com")
-                })
-            {
-                return Err(bad("Upload host TikTok tidak diizinkan."));
-            }
-            job.status = "uploading".into();
-            store_job(s, job).await?;
-            let bytes = tokio::fs::read(s.dir.join("uploads").join(&media.filename))
-                .await
-                .map_err(internal)?;
-            let uploaded=s.social.client.put(url).header(header::CONTENT_TYPE,"video/mp4").header(header::CONTENT_RANGE,format!("bytes 0-{}/{}",media.size-1,media.size)).body(bytes).timeout(std::time::Duration::from_secs(180)).send().await.map_err(|_| ApiError(StatusCode::BAD_GATEWAY,"Transfer video TikTok belum terkonfirmasi. Periksa status sebelum mencoba ulang.".into()))?;
-            if !uploaded.status().is_success() {
-                return Err(bad(
-                    "TikTok menolak transfer video. Periksa status di akun tujuan.",
-                ));
-            }
             job.status = "processing".into();
             store_job(s, job).await?;
         }

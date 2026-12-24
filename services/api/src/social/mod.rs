@@ -1,6 +1,9 @@
 use super::*;
 use axum::extract::Query;
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use chacha20poly1305::{
     ChaCha20Poly1305, KeyInit,
     aead::{Aead, OsRng, rand_core::RngCore},
@@ -106,6 +109,54 @@ pub struct Runtime {
     syncing: std::sync::atomic::AtomicBool,
 }
 impl Runtime {
+    pub fn media_grant(&self, id: &str) -> Result<String> {
+        use chacha20poly1305::aead::Payload;
+        let mut nonce = [0u8; 12];
+        OsRng.fill_bytes(&mut nonce);
+        let payload = serde_json::to_vec(&json!({"id":id,"expires":Utc::now().timestamp()+3600}))
+            .map_err(internal)?;
+        let encrypted = self
+            .cipher
+            .encrypt(
+                (&nonce).into(),
+                Payload {
+                    msg: &payload,
+                    aad: b"instapload-public-media-v1",
+                },
+            )
+            .map_err(|_| internal("media grant"))?;
+        Ok(URL_SAFE_NO_PAD.encode([nonce.to_vec(), encrypted].concat()))
+    }
+    pub fn verify_media_grant(&self, id: &str, grant: &str) -> Result<()> {
+        use chacha20poly1305::aead::Payload;
+        let denied = || {
+            ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Tautan media tidak valid atau kedaluwarsa.".into(),
+            )
+        };
+        let raw = URL_SAFE_NO_PAD.decode(grant).map_err(|_| denied())?;
+        if raw.len() < 28 {
+            return Err(denied());
+        }
+        let bytes = self
+            .cipher
+            .decrypt(
+                raw[..12].into(),
+                Payload {
+                    msg: &raw[12..],
+                    aad: b"instapload-public-media-v1",
+                },
+            )
+            .map_err(|_| denied())?;
+        let payload: Value = serde_json::from_slice(&bytes).map_err(|_| denied())?;
+        if payload.get("id").and_then(Value::as_str) != Some(id)
+            || payload.get("expires").and_then(Value::as_i64).unwrap_or(0) <= Utc::now().timestamp()
+        {
+            return Err(denied());
+        }
+        Ok(())
+    }
     pub fn new(config: Config, key: [u8; 32]) -> Self {
         Self {
             config,
@@ -407,6 +458,15 @@ fn required(v: &Value, key: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn media_link_is_bound_to_one_media_id() {
+        let runtime = Runtime::unconfigured();
+        let grant = runtime
+            .media_grant("media-a")
+            .unwrap_or_else(|_| panic!("grant"));
+        assert!(runtime.verify_media_grant("media-a", &grant).is_ok());
+        assert!(runtime.verify_media_grant("media-b", &grant).is_err());
+    }
     #[test]
     fn vault_roundtrip_and_no_plaintext_in_storage() {
         let r = Runtime::unconfigured();

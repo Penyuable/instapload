@@ -20,9 +20,9 @@ import { DMSans_700Bold } from "@expo-google-fonts/dm-sans/700Bold";
 import { api } from "./api";
 import { Composer, ComposerSeed } from "./Composer";
 import { Dashboard } from "./dashboard";
-import { PublishDialog } from './PublishDialog';
-import { PublishingHistory } from './PublishingHistory';
-import type { Integrations, PublishJob } from './socialTypes';
+import { PublishDialog } from "./PublishDialog";
+import { PublishingHistory } from "./PublishingHistory";
+import type { Integrations, PublishJob } from "./socialTypes";
 import {
   AccountsScreen,
   AnalyticsScreen,
@@ -65,39 +65,45 @@ const navigation: {
 ];
 const headings: Record<Page, [string, string]> = {
   dashboard: [
-    "Selamat datang, Kreator 👋",
-    "Satu ruang untuk kontenmu. Banyak peluang untuk tumbuh.",
+    "Ringkasan",
+    "Kelola konten dan pantau performa akun dalam satu workspace.",
   ],
   calendar: [
-    "Beri ruang untuk ide besarmu.",
+    "Kalender konten",
     "Susun rencana konten dan temukan ritme kreatifmu.",
   ],
   content: [
-    "Semua ceritamu, satu tempat.",
+    "Pustaka konten",
     "Kelola draft dan rencana konten sebelum siap dibagikan.",
   ],
   analytics: [
-    "Kenali apa yang bekerja.",
+    "Analytics",
     "Ubah angka menjadi insight untuk langkah kreatif berikutnya.",
   ],
-  ideas: [
-    "Ide berikutnya ada di sini.",
-    "Temukan arah kreatif dari pola performa kontenmu.",
-  ],
+  ideas: ["Ide konten", "Temukan arah kreatif dari pola performa kontenmu."],
   accounts: [
-    "Hubungkan ruang kreatifmu.",
+    "Akun sosial",
     "Kelola akses Instagram dan TikTok melalui koneksi resmi.",
   ],
 };
 
-const loadWorkspace = () => Promise.allSettled([api.posts(), api.metrics(), api.integrations(), api.jobs()]);
+const loadWorkspace = () =>
+  Promise.allSettled([
+    api.posts(),
+    api.metrics(),
+    api.integrations(),
+    api.jobs(),
+  ]);
 
 function AppContent() {
   const { width } = useWindowDimensions();
   const desktop = width >= 1050;
   const wide = width >= 860;
   const router = useRouter();
-  const { page: routePage, oauth } = useLocalSearchParams<{ page?: string; oauth?:string }>();
+  const { page: routePage, oauth } = useLocalSearchParams<{
+    page?: string;
+    oauth?: string;
+  }>();
   const page: Page = navigation.some((n) => n.page === routePage)
     ? (routePage as Page)
     : "dashboard";
@@ -106,11 +112,16 @@ function AppContent() {
   const [platform, setPlatform] = useState<PlatformFilter>("all");
   const [days, setDays] = useState(7);
   const [records, setRecords] = useState<Metric[]>([]);
-  const [integrations,setIntegrations]=useState<Integrations>({mode:'live',accounts:[],providers:[],syncing:false});
-  const [jobs,setJobs]=useState<PublishJob[]>([]);
-  const [publishPost,setPublishPost]=useState<ContentPost|null>(null);
-  const [dataError,setDataError]=useState('');
-  const [warnings,setWarnings]=useState<string[]>([]);
+  const [integrations, setIntegrations] = useState<Integrations>({
+    mode: "live",
+    accounts: [],
+    providers: [],
+    syncing: false,
+  });
+  const [jobs, setJobs] = useState<PublishJob[]>([]);
+  const [publishPost, setPublishPost] = useState<ContentPost | null>(null);
+  const [dataError, setDataError] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [posts, setPosts] = useState<ContentPost[]>([]);
   const [online, setOnline] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -137,10 +148,17 @@ function AppContent() {
         setOnline(true);
       } else setOnline(false);
       if (metricResult.status === "fulfilled") {
-        setRecords(metricResult.value.records); setWarnings(metricResult.value.warnings.map(w=>w.error));setDataError('');
-      } else setDataError(metricResult.reason instanceof Error ? metricResult.reason.message : 'Analytics gagal dimuat.');
-      if (results[2].status==='fulfilled') setIntegrations(results[2].value);
-      if (results[3].status==='fulfilled') setJobs(results[3].value);
+        setRecords(metricResult.value.records);
+        setWarnings(metricResult.value.warnings.map((w) => w.error));
+        setDataError("");
+      } else
+        setDataError(
+          metricResult.reason instanceof Error
+            ? metricResult.reason.message
+            : "Analytics gagal dimuat.",
+        );
+      if (results[2].status === "fulfilled") setIntegrations(results[2].value);
+      if (results[3].status === "fulfilled") setJobs(results[3].value);
       setLoading(false);
     },
     [],
@@ -159,10 +177,52 @@ function AppContent() {
       if (toastTimer.current) clearTimeout(toastTimer.current);
     };
   }, [applyResults]);
-  const pollEnabled=integrations.syncing||jobs.some(j=>!['published','failed','needs_review'].includes(j.status));
-  useEffect(()=>{if(!pollEnabled)return;let active=true;const timer=setInterval(()=>{loadWorkspace().then(results=>{if(active)applyResults(results);});},5000);return()=>{active=false;clearInterval(timer);};},[pollEnabled,applyResults]);
-  useEffect(()=>{if(oauth!=='connected')return;let active=true;api.sync().then(()=>loadWorkspace()).then(results=>{if(active)applyResults(results);}).catch(e=>{if(active)notify(e instanceof Error?e.message:'Sinkronisasi gagal dimulai.');});return()=>{active=false;};},[oauth,applyResults,notify]);
-  async function syncAccounts(){try{await api.sync();await refresh();notify('Sinkronisasi akun dimulai. Hasil akan diperbarui otomatis.');}catch(e){notify(e instanceof Error?e.message:'Sinkronisasi gagal dimulai.');}}
+  const pollEnabled =
+    integrations.syncing ||
+    jobs.some(
+      (j) => !["published", "failed", "needs_review"].includes(j.status),
+    );
+  useEffect(() => {
+    if (!pollEnabled) return;
+    let active = true;
+    const timer = setInterval(() => {
+      loadWorkspace().then((results) => {
+        if (active) applyResults(results);
+      });
+    }, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [pollEnabled, applyResults]);
+  useEffect(() => {
+    if (oauth !== "connected") return;
+    let active = true;
+    api
+      .sync()
+      .then(() => loadWorkspace())
+      .then((results) => {
+        if (active) applyResults(results);
+      })
+      .catch((e) => {
+        if (active)
+          notify(
+            e instanceof Error ? e.message : "Sinkronisasi gagal dimulai.",
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [oauth, applyResults, notify]);
+  async function syncAccounts() {
+    try {
+      await api.sync();
+      await refresh();
+      notify("Sinkronisasi akun dimulai. Hasil akan diperbarui otomatis.");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Sinkronisasi gagal dimulai.");
+    }
+  }
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [page]);
@@ -200,17 +260,17 @@ function AppContent() {
         style={({ pressed }) => [
           styles.nav,
           page === n.page && styles.navActive,
-          pressed && { backgroundColor: "#f5f2fd" },
+          pressed && { backgroundColor: "#f2f5f3" },
         ]}
       >
         <Icon
           name={n.icon}
-          color={page === n.page ? colors.purple : "#9398a9"}
+          color={page === n.page ? colors.accent : "#9398a9"}
           size={18}
         />
         <Txt
           style={{
-            color: page === n.page ? colors.purple : "#7c8295",
+            color: page === n.page ? colors.accent : "#7c8295",
             fontWeight: page === n.page ? "700" : "500",
             fontSize: 12,
           }}
@@ -222,7 +282,7 @@ function AppContent() {
             style={{
               width: 5,
               height: 5,
-              backgroundColor: "#b8a6e8",
+              backgroundColor: "#6a9183",
               borderRadius: 5,
               marginLeft: "auto",
             }}
@@ -263,7 +323,7 @@ function AppContent() {
                 style={{ fontSize: 23, fontWeight: "700", letterSpacing: -1 }}
               >
                 instapload
-                <Txt style={{ color: colors.purple, fontSize: 24 }}>.</Txt>
+                <Txt style={{ color: colors.accent, fontSize: 24 }}>.</Txt>
               </Txt>
             </View>
             <Txt
@@ -299,16 +359,16 @@ function AppContent() {
               style={{
                 margin: 8,
                 padding: 17,
-                backgroundColor: "#f7f5fd",
+                backgroundColor: "#f6f7f6",
                 borderRadius: 12,
                 gap: 10,
               }}
             >
               <View style={[s.row, { gap: 6 }]}>
-                <Icon name="feather" size={15} color={colors.purple} />
+                <Icon name="feather" size={15} color={colors.accent} />
                 <Txt
                   style={{
-                    color: colors.purple,
+                    color: colors.accent,
                     fontSize: 11,
                     fontWeight: "700",
                   }}
@@ -316,7 +376,7 @@ function AppContent() {
                   Mulai dari satu ide.
                 </Txt>
               </View>
-              <Txt style={{ fontSize: 10, lineHeight: 17, color: "#9690a6" }}>
+              <Txt style={{ fontSize: 10, lineHeight: 17, color: "#77817b" }}>
                 Buat ruang untuk kreativitas.{"\n"}Kami bantu merapikannya.
               </Txt>
               <Pressable
@@ -325,12 +385,12 @@ function AppContent() {
               >
                 <Txt
                   style={{
-                    color: colors.purple,
+                    color: colors.accent,
                     fontSize: 10,
                     fontWeight: "600",
                   }}
                 >
-                  Panduan memulai ↗
+                  Panduan memulai
                 </Txt>
               </Pressable>
             </View>
@@ -343,7 +403,7 @@ function AppContent() {
               <View style={styles.avatar}>
                 <Txt
                   style={{
-                    color: colors.purple,
+                    color: colors.accent,
                     fontSize: 11,
                     fontWeight: "700",
                   }}
@@ -408,7 +468,7 @@ function AppContent() {
                     gap: 8,
                     paddingHorizontal: 12,
                     paddingVertical: 9,
-                    backgroundColor: "#f8f9fc",
+                    backgroundColor: "#f6f8f6",
                     borderRadius: 8,
                     width: 200,
                     marginRight: 18,
@@ -436,8 +496,8 @@ function AppContent() {
                 />
               </View>
             )}
-            <Pill color="#9a8cbb" bg="#f3effa">
-              {integrations.accounts.length?'LIVE':'0 AKUN'}
+            <Pill color="#668173" bg="#f1f4f2">
+              {integrations.accounts.length ? "LIVE" : "0 AKUN"}
             </Pill>
             <Pressable
               accessibilityRole="button"
@@ -455,7 +515,7 @@ function AppContent() {
             >
               <Txt
                 style={{
-                  color: colors.purple,
+                  color: colors.accent,
                   fontSize: 11,
                   fontWeight: "700",
                 }}
@@ -551,7 +611,7 @@ function AppContent() {
                 style={[s.row, { gap: 6, padding: 6 }]}
               >
                 {loading ? (
-                  <ActivityIndicator size={11} color={colors.purple} />
+                  <ActivityIndicator size={11} color={colors.accent} />
                 ) : (
                   <View
                     style={{
@@ -573,10 +633,83 @@ function AppContent() {
                 <Icon name="refresh-cw" size={11} />
               </Pressable>
             </View>
-            {!!dataError&&<Card style={{backgroundColor:'#fff1f2',marginBottom:20,padding:16}}><Txt style={{color:'#b55d6a',fontSize:12,lineHeight:20}}>{dataError} Data yang sudah pernah dimuat tetap merupakan cache akun asli.</Txt></Card>}
-            {warnings.map((message,i)=><Card key={i} style={{backgroundColor:'#fff7e8',marginBottom:15,padding:15}}><Txt style={{fontSize:11,lineHeight:20,color:'#a08045'}}>{message}</Txt></Card>)}
-            {!!oauth&&<Card style={{marginBottom:20,gap:12}}><Txt style={{fontSize:12,lineHeight:21}}>{oauth==='connected'?'Akun berhasil terhubung. Sinkronisasi data akun dimulai.':oauth==='cancelled'?'Login dibatalkan. Belum ada akun baru yang terhubung.':'Login belum berhasil. Periksa client ID/secret, redirect URI, akun tester, dan izin aplikasi di dashboard developer.'}</Txt><Button small label="Tutup pemberitahuan" variant="ghost" onPress={()=>router.setParams({oauth:undefined})}/></Card>}
-            {!integrations.accounts.length&&page!=='accounts'&&!loading&&<Card style={{marginBottom:20,backgroundColor:'#eeebfa',gap:12}}><Txt style={{fontWeight:'700',fontSize:16}}>Mulai dengan menghubungkan akunmu</Txt><Txt style={{fontSize:12,color:colors.muted,lineHeight:21}}>Tidak ada angka contoh. Hubungkan Instagram atau TikTok dan sinkronkan akun untuk melihat performa serta rekomendasi sebenarnya. Draft tetap bisa dibuat.</Txt><Button label="Kelola akun sosial" icon="link" onPress={()=>setPage('accounts')} style={{alignSelf:'flex-start'}}/></Card>}
+            {!!dataError && (
+              <Card
+                style={{
+                  backgroundColor: "#fff1f2",
+                  marginBottom: 20,
+                  padding: 16,
+                }}
+              >
+                <Txt style={{ color: "#b55d6a", fontSize: 12, lineHeight: 20 }}>
+                  {dataError} Data yang sudah pernah dimuat tetap merupakan
+                  cache akun asli.
+                </Txt>
+              </Card>
+            )}
+            {warnings.map((message, i) => (
+              <Card
+                key={i}
+                style={{
+                  backgroundColor: "#fff7e8",
+                  marginBottom: 15,
+                  padding: 15,
+                }}
+              >
+                <Txt style={{ fontSize: 11, lineHeight: 20, color: "#a08045" }}>
+                  {message}
+                </Txt>
+              </Card>
+            ))}
+            {!!oauth && (
+              <Card style={{ marginBottom: 20, gap: 12 }}>
+                <Txt style={{ fontSize: 12, lineHeight: 21 }}>
+                  {oauth === "connected"
+                    ? "Akun berhasil terhubung. Sinkronisasi data akun dimulai."
+                    : oauth === "cancelled"
+                      ? "Login dibatalkan. Belum ada akun baru yang terhubung."
+                      : "Login belum berhasil. Periksa client ID/secret, redirect URI, akun tester, dan izin aplikasi di dashboard developer."}
+                </Txt>
+                <Button
+                  small
+                  label="Tutup pemberitahuan"
+                  variant="ghost"
+                  onPress={() => router.setParams({ oauth: undefined })}
+                />
+              </Card>
+            )}
+            {!integrations.accounts.length &&
+              page !== "accounts" &&
+              !loading && (
+                <Card
+                  style={{
+                    marginBottom: 20,
+                    backgroundColor: "#f2f5f3",
+                    gap: 12,
+                  }}
+                >
+                  <Txt style={{ fontWeight: "700", fontSize: 16 }}>
+                    Mulai dengan menghubungkan akunmu
+                  </Txt>
+                  <Txt
+                    style={{
+                      fontSize: 12,
+                      color: colors.muted,
+                      lineHeight: 21,
+                    }}
+                  >
+                    Tidak ada angka contoh. Hubungkan Instagram atau TikTok dan
+                    sinkronkan akun untuk melihat performa serta rekomendasi
+                    sebenarnya. Draft tetap bisa dibuat.
+                  </Txt>
+                  <Button
+                    label="Kelola akun sosial"
+                    icon="link"
+                    onPress={() => setPage("accounts")}
+                    style={{ alignSelf: "flex-start" }}
+                  />
+                </Card>
+              )}
             {page === "dashboard" && (
               <Dashboard
                 records={metrics}
@@ -598,6 +731,7 @@ function AppContent() {
                 remove={setDeleting}
                 online={online}
                 publish={setPublishPost}
+                publishingBlocked={integrations.syncing}
               />
             )}
             {page === "calendar" && (
@@ -618,8 +752,21 @@ function AppContent() {
             {page === "ideas" && (
               <IdeasScreen records={metrics} onUseIdea={ideaDraft} />
             )}
-            {page === "accounts" && <AccountsScreen wide={wide} integrations={integrations} online={online} refresh={refresh} notify={notify} onSync={syncAccounts} />}
-            {page==='content'&&<View style={{marginTop:20}}><PublishingHistory jobs={jobs}/></View>}
+            {page === "accounts" && (
+              <AccountsScreen
+                wide={wide}
+                integrations={integrations}
+                online={online}
+                refresh={refresh}
+                notify={notify}
+                onSync={syncAccounts}
+              />
+            )}
+            {page === "content" && (
+              <View style={{ marginTop: 20 }}>
+                <PublishingHistory jobs={jobs} />
+              </View>
+            )}
             <View
               style={[
                 s.row,
@@ -631,9 +778,7 @@ function AppContent() {
                 },
               ]}
             >
-              <Txt style={{ fontSize: 10, color: "#a6aaba" }}>
-                Dibuat untuk kreativitas. Digerakkan oleh ide.
-              </Txt>
+              <Txt style={{ fontSize: 10, color: "#a6aaba" }}>Instapload</Txt>
               <Txt style={{ fontSize: 9, color: "#adb1bf" }}>
                 Instapload · Data akun terhubung
               </Txt>
@@ -661,12 +806,12 @@ function AppContent() {
                   <Icon
                     name={n.icon}
                     size={19}
-                    color={page === n.page ? colors.purple : "#a1a6b5"}
+                    color={page === n.page ? colors.accent : "#a1a6b5"}
                   />
                   <Txt
                     style={{
                       fontSize: 8,
-                      color: page === n.page ? colors.purple : "#a1a6b5",
+                      color: page === n.page ? colors.accent : "#a1a6b5",
                       fontWeight: page === n.page ? "700" : "400",
                     }}
                   >
@@ -693,7 +838,7 @@ function AppContent() {
         >
           <View
             style={{
-              backgroundColor: "#30324a",
+              backgroundColor: "#25322b",
               paddingHorizontal: 20,
               paddingVertical: 14,
               borderRadius: 12,
@@ -706,7 +851,20 @@ function AppContent() {
           </View>
         </Pressable>
       )}
-      {publishPost&&<PublishDialog post={publishPost} integrations={integrations} close={()=>setPublishPost(null)} enqueued={created=>{setJobs(prev=>[...prev,...created]);setPublishPost(null);notify('Publikasi masuk antrean. Pantau konfirmasi provider di riwayat publikasi.');}}/>}
+      {publishPost && (
+        <PublishDialog
+          post={publishPost}
+          integrations={integrations}
+          close={() => setPublishPost(null)}
+          enqueued={(created) => {
+            setJobs((prev) => [...prev, ...created]);
+            setPublishPost(null);
+            notify(
+              "Publikasi masuk antrean. Pantau konfirmasi provider di riwayat publikasi.",
+            );
+          }}
+        />
+      )}
       {seed && (
         <Composer
           seed={seed}
@@ -851,14 +1009,14 @@ function AppContent() {
                     height: 27,
                     width: 27,
                     borderRadius: 8,
-                    backgroundColor: colors.purpleLight,
+                    backgroundColor: colors.accentSoft,
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
                   <Txt
                     style={{
-                      color: colors.purple,
+                      color: colors.accent,
                       fontWeight: "600",
                       fontSize: 12,
                     }}
@@ -908,7 +1066,7 @@ export default function App() {
           justifyContent: "center",
         }}
       >
-        <ActivityIndicator color={colors.purple} />
+        <ActivityIndicator color={colors.accent} />
       </View>
     );
   return (
@@ -929,7 +1087,7 @@ const styles = StyleSheet.create({
   brandIcon: {
     height: 35,
     width: 35,
-    backgroundColor: colors.purple,
+    backgroundColor: colors.accent,
     borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
@@ -947,11 +1105,11 @@ const styles = StyleSheet.create({
     gap: 12,
     borderRadius: 9,
   },
-  navActive: { backgroundColor: "#f0ecfb" },
+  navActive: { backgroundColor: "#edf3ef" },
   avatar: {
     height: 33,
     width: 33,
-    backgroundColor: "#efeaf8",
+    backgroundColor: "#eef2ef",
     borderWidth: 2,
     borderColor: "#fff",
     borderRadius: 12,
@@ -970,7 +1128,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#181c3a65",
+    backgroundColor: "#18251e66",
     padding: 20,
   },
 });

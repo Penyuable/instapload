@@ -72,9 +72,20 @@ test("rekomendasi hanya memakai populasi terfilter dan aman saat kosong", () => 
   assert.equal(idea.platform, "instagram");
   assert.match(idea.reason, /Satu/);
 });
-test('metrik yang hilang tidak diubah menjadi nol atau dipakai untuk ranking',()=>{
-  const missing:Metric={...fixture[0],views:null,likes:null,comments:null,shares:null,saves:null};
-  assert.equal(interactions(missing),null);const stats=summarize([missing]);
-  assert.equal(stats.viewsKnown,0);assert.equal(stats.rate,null);assert.deepEqual(stats.top,[]);assert.deepEqual(getIdeas([missing]),[]);
-  assert.equal(summarize([{...fixture[0],views:0}]).viewsKnown,1);
+test("metrik yang hilang tidak diubah menjadi nol atau dipakai untuk ranking", () => {
+  const missing: Metric = {
+    ...fixture[0],
+    views: null,
+    likes: null,
+    comments: null,
+    shares: null,
+    saves: null,
+  };
+  assert.equal(interactions(missing), null);
+  const stats = summarize([missing]);
+  assert.equal(stats.viewsKnown, 0);
+  assert.equal(stats.rate, null);
+  assert.deepEqual(stats.top, []);
+  assert.deepEqual(getIdeas([missing]), []);
+  assert.equal(summarize([{ ...fixture[0], views: 0 }]).viewsKnown, 1);
 });

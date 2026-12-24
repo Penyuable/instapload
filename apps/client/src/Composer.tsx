@@ -141,7 +141,7 @@ export function Composer({
       <View
         style={{
           flex: 1,
-          backgroundColor: "#181c3a65",
+          backgroundColor: "#18251e66",
           justifyContent: "center",
           alignItems: "center",
           padding: width < 600 ? 10 : 30,
@@ -232,7 +232,7 @@ export function Composer({
                             padding: 11,
                             borderWidth: 1,
                             borderColor: platforms.includes(platform)
-                              ? colors.purple
+                              ? colors.accent
                               : colors.border,
                             borderRadius: 9,
                             backgroundColor: "#fff",
@@ -248,7 +248,7 @@ export function Composer({
                           size={15}
                           color={
                             platforms.includes(platform)
-                              ? colors.purple
+                              ? colors.accent
                               : colors.muted
                           }
                         />
@@ -308,9 +308,9 @@ export function Composer({
                   style={{
                     borderWidth: 1,
                     borderStyle: "dashed",
-                    borderColor: "#cfc7e7",
+                    borderColor: "#ced8d1",
                     borderRadius: 12,
-                    backgroundColor: "#f2effa",
+                    backgroundColor: "#f5f7f5",
                     minHeight: 210,
                     justifyContent: "center",
                     alignItems: "center",
@@ -330,12 +330,12 @@ export function Composer({
                     <>
                       <Icon
                         name={isVideo ? "film" : "upload-cloud"}
-                        color={colors.purple}
+                        color={colors.accent}
                         size={34}
                       />
                       <Txt
                         style={{
-                          color: colors.purple,
+                          color: colors.accent,
                           fontWeight: "600",
                           textAlign: "center",
                           fontSize: 12,
@@ -351,7 +351,7 @@ export function Composer({
                   )}
                   <Txt
                     style={{
-                      color: "#a099b1",
+                      color: "#7c8780",
                       fontSize: 10,
                       textAlign: "center",
                       lineHeight: 17,
@@ -466,7 +466,9 @@ export function Composer({
                     color: "#a18a5f",
                   }}
                 >
-                  Simpan draft terlebih dahulu. Untuk mengirim ke akun asli, pilih Publikasikan di pustaka konten dan konfirmasi akun serta pengaturannya.
+                  Simpan draft terlebih dahulu. Untuk mengirim ke akun asli,
+                  pilih Publikasikan di pustaka konten dan konfirmasi akun serta
+                  pengaturannya.
                 </Txt>
               </View>
             </View>

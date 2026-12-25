@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
+    "dev": "concurrently --kill-others --names api,web \"npm run api\" \"npm run web\"",
     "web": "npm --prefix apps/client run web",
     "start": "npm --prefix apps/client start",
     "android": "npm --prefix apps/client run android",
@@ -13,5 +14,8 @@
     "test": "npm --prefix apps/client test",
     "test:api": "node scripts/smoke-api.mjs",
     "build:web": "npm --prefix apps/client run build:web"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
   }
 }

@@ -8,7 +8,16 @@ Aplikasi workspace kreator untuk web, Android, dan iOS. Frontend React Native + 
 
 Node.js 22+ dan Rust stable sudah tersedia pada mesin ini. Dependensi npm, crate Rust, dan toolchain GNU portable telah dipasang. Gunakan `npm.cmd` di PowerShell apabila `npm.ps1` diblokir execution policy.
 
-Terminal pertama, dari root proyek:
+Untuk menjalankan web dan backend sekaligus dari root proyek:
+
+```bash
+npm install
+npm run dev
+```
+
+Gunakan `Ctrl+C` untuk menghentikan keduanya. Pastikan server lama pada port 8080/8081 sudah dihentikan sebelum menjalankan perintah ini. Dependensi frontend tetap dipasang terpisah melalui `npm --prefix apps/client ci` bila belum ada.
+
+Untuk menjalankan layanan secara terpisah, terminal pertama:
 
 ```powershell
 npm.cmd run api
